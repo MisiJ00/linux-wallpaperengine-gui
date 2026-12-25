@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "linux-wallpaperengine-gui"
+version = "0.1.0"
+description = "A modern GTK4/Libadwaita GUI manager for linux-wallpaperengine"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+keywords = ["wallpaper-engine", "linux", "gtk4", "libadwaita", "wayland", "cosmic"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: X11 Applications :: GTK",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Desktop Environment",
+]
+
+[project.scripts]
+linux-wallpaperengine-gui = "we_gui.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

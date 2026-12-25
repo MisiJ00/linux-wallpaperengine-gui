@@ -1,0 +1,100 @@
+/* Custom styling for Linux Wallpaper Engine GUI (GTK4 + Libadwaita) */
+
+.wallpaper-flowbox {
+    padding: 16px;
+}
+
+.wallpaper-flowbox flowboxchild {
+    padding: 0;
+    border-radius: 14px;
+    background: transparent;
+}
+
+.wallpaper-flowbox flowboxchild:selected {
+    background: transparent;
+}
+
+.wallpaper-card {
+    background-color: @card_bg_color;
+    border-radius: 14px;
+    border: 2px solid transparent;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+    transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+    overflow: hidden;
+}
+
+.wallpaper-card:hover {
+    border-color: alpha(@accent_bg_color, 0.55);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+}
+
+.wallpaper-card.active {
+    border-color: @accent_bg_color;
+    box-shadow: 0 0 0 1px @accent_bg_color, 0 4px 14px alpha(@accent_bg_color, 0.25);
+}
+
+.preview-container {
+    background-color: alpha(@window_fg_color, 0.06);
+    border-top-left-radius: 12px;
+    border-top-right-radius: 12px;
+    overflow: hidden;
+}
+
+.type-badge {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    margin: 8px;
+    color: #ffffff;
+    background-color: rgba(20, 20, 24, 0.78);
+}
+
+.type-badge.scene {
+    background-color: rgba(98, 70, 234, 0.88);
+}
+
+.type-badge.video {
+    background-color: rgba(23, 137, 252, 0.88);
+}
+
+.type-badge.web {
+    background-color: rgba(16, 163, 127, 0.88);
+}
+
+.active-badge {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 999px;
+    margin: 8px;
+    color: @accent_fg_color;
+    background-color: @accent_bg_color;
+}
+
+.card-meta {
+    padding: 10px 12px 12px 12px;
+}
+
+.card-title {
+    font-weight: 600;
+    font-size: 13px;
+}
+
+.card-subtitle {
+    font-size: 11px;
+    opacity: 0.6;
+}
+
+.filter-bar {
+    padding: 8px 16px;
+    border-bottom: 1px solid @borders;
+}
+
+.filter-pill {
+    border-radius: 999px;
+    padding: 4px 14px;
+    font-size: 12px;
+    font-weight: 600;
+}

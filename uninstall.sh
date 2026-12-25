@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "Uninstalling Linux Wallpaper Engine GUI..."
+
+rm -rf "$HOME/.local/share/linux-wallpaperengine-gui"
+rm -f "$HOME/.local/bin/linux-wallpaperengine-gui"
+rm -f "$HOME/.local/share/applications/linux-wallpaperengine-gui.desktop"
+rm -f "$HOME/.local/share/icons/hicolor/scalable/apps/linux-wallpaperengine-gui.svg"
+
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$HOME/.local/share/applications" || true
+fi
+
+echo "Uninstalled."

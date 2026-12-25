@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Wallpaper Engine GUI
+Comment=Browse and apply Steam Wallpaper Engine wallpapers on Linux
+Exec=linux-wallpaperengine-gui
+Icon=linux-wallpaperengine-gui
+Terminal=false
+Categories=Utility;Graphics;
+StartupNotify=true
+StartupWMClass=io.github.linux_wallpaperengine_gui
