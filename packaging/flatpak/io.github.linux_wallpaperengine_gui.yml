@@ -1,0 +1,38 @@
+app-id: io.github.linux_wallpaperengine_gui
+runtime: org.gnome.Platform
+runtime-version: '47'
+sdk: org.gnome.Sdk
+command: linux-wallpaperengine-gui
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --filesystem=xdg-config/linux-wallpaperengine-gui:create
+  - --filesystem=xdg-config/autostart:create
+  - --filesystem=~/.local/share/Steam/steamapps/workshop/content/431960:ro
+  - --filesystem=~/.steam/steam/steamapps/workshop/content/431960:ro
+  - --filesystem=~/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/workshop/content/431960:ro
+  - --talk-name=org.freedesktop.Flatpak
+
+modules:
+  - name: linux-wallpaperengine-gui
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/share/linux-wallpaperengine-gui /app/bin /app/share/applications /app/share/icons/hicolor/scalable/apps /app/share/metainfo
+      - cp -r src /app/share/linux-wallpaperengine-gui/src
+      - |
+        cat > /app/bin/linux-wallpaperengine-gui <<'EOF'
+        #!/usr/bin/env bash
+        export PYTHONPATH="/app/share/linux-wallpaperengine-gui/src${PYTHONPATH:+:$PYTHONPATH}"
+        exec python3 -m we_gui.main "$@"
+        EOF
+      - chmod +x /app/bin/linux-wallpaperengine-gui
+      - install -Dm644 data/linux-wallpaperengine-gui.desktop /app/share/applications/io.github.linux_wallpaperengine_gui.desktop
+      - install -Dm644 data/icons/linux-wallpaperengine-gui.svg /app/share/icons/hicolor/scalable/apps/linux-wallpaperengine-gui.svg
+      - install -Dm644 data/io.github.linux_wallpaperengine_gui.metainfo.xml /app/share/metainfo/io.github.linux_wallpaperengine_gui.metainfo.xml
+    sources:
+      - type: dir
+        path: ../..

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.linux_wallpaperengine_gui</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Wallpaper Engine GUI</name>
+  <summary>Browse and apply Steam Wallpaper Engine wallpapers on Linux</summary>
+  <description>
+    <p>
+      A native GTK4 and Libadwaita desktop manager for linux-wallpaperengine on Wayland and X11.
+      Browse your Steam Workshop collection with instant search and type filters, assign independent
+      wallpapers per display, tune per-wallpaper playback settings, and restore your active setup on login.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.linux_wallpaperengine_gui.desktop</launchable>
+  <url type="homepage">https://github.com/Almamu/linux-wallpaperengine</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.2.0" date="2026-12-25">
+      <description>
+        <p>Multi-monitor switcher, per-monitor audio source control, right-side settings inspector, autostart restoration, and built-in setup assistant.</p>
+      </description>
+    </release>
+  </releases>
+</component>

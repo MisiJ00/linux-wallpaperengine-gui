@@ -20,6 +20,7 @@ from ..config import load_config, save_config  # noqa: E402
 from ..engine import WallpaperEngineController, detect_monitors  # noqa: E402
 from ..models import AppConfig, Monitor, ScalingMode, Wallpaper, WallpaperSettings  # noqa: E402
 from ..scanner import scan_wallpapers  # noqa: E402
+from .setup_assistant import SetupAssistantDialog  # noqa: E402
 from .wallpaper_card import WallpaperCard, shutdown_thumbnail_loader  # noqa: E402
 
 
@@ -114,10 +115,12 @@ class MainWindow(Adw.ApplicationWindow):
 
         toolbar_view.add_top_bar(header)
 
-        # Missing engine banner
+        # Missing engine banner with built-in setup assistant trigger
         self._engine_banner = Adw.Banner(
             title="linux-wallpaperengine not found in PATH — install it to apply wallpapers"
         )
+        self._engine_banner.set_button_label("Setup assistant")
+        self._engine_banner.connect("button-clicked", self._on_open_setup_assistant)
         self._engine_banner.set_revealed(self._engine.binary is None)
         toolbar_view.add_top_bar(self._engine_banner)
 
@@ -443,6 +446,14 @@ class MainWindow(Adw.ApplicationWindow):
         autostart_row.append(autostart_lbl)
         autostart_row.append(self._autostart_switch)
         session_group.append(autostart_row)
+
+        setup_btn = Gtk.Button(label="Setup & paths…")
+        setup_btn.add_css_class("action-btn")
+        setup_btn.add_css_class("flat")
+        setup_btn.set_halign(Gtk.Align.START)
+        setup_btn.set_tooltip_text("Configure linux-wallpaperengine binary and Steam Workshop folders")
+        setup_btn.connect("clicked", self._on_open_setup_assistant)
+        session_group.append(setup_btn)
 
         root.append(session_group)
 
@@ -894,20 +905,60 @@ class MainWindow(Adw.ApplicationWindow):
 
         assignments = self._running_assignments()
         if assignments:
-            self._apply_async(
-                assignments,
-                self._current_settings(),
-                toast_on_success=(f"Audio source: {monitor_key}" if monitor_key else "Audio muted"),
-            )
+            toast = f"Audio source: {monitor_key}" if monitor_key else "Audio muted"
+            volumes = {m: self._config.effective_settings(wp.id).volume for m, wp in assignments.items()}
+            silents = {m: self._config.effective_settings(wp.id).silent for m, wp in assignments.items()}
+            if self._engine.set_live_audio_routing(
+                self._config.audio_monitor, volumes, silent_by_monitor=silents
+            ):
+                self._show_toast(toast)
+            else:
+                self._apply_async(assignments, self._current_settings(), toast_on_success=toast)
 
     def _on_reset_wallpaper_settings(self, *_args: object) -> None:
         active_id = self._active_wallpaper_for(self._selected_monitor)
         if not active_id:
             return
-        self._config.wallpaper_settings.pop(active_id, None)
+        prev = self._config.wallpaper_settings.pop(active_id, None)
+        if prev is None:
+            return
         save_config(self._config)
         self._sync_settings_ui()
-        self._reapply_running_with_current_settings()
+        if self._engine_running:
+            defaults = self._config.default_settings
+            audio_ok = True
+            if prev.silent != defaults.silent or prev.volume != defaults.volume:
+                assignments = self._running_assignments()
+                if assignments:
+                    volumes = {
+                        m: self._config.effective_settings(wp.id).volume
+                        for m, wp in assignments.items()
+                    }
+                    silents = {
+                        m: self._config.effective_settings(wp.id).silent
+                        for m, wp in assignments.items()
+                    }
+                    audio_ok = self._engine.set_live_audio_routing(
+                        self._config.audio_monitor, volumes, silent_by_monitor=silents
+                    )
+            live_fields: set[str] = set()
+            if prev.fps != defaults.fps:
+                live_fields.add("fps")
+            if prev.scaling != defaults.scaling:
+                live_fields.add("scaling")
+            if prev.no_fullscreen_pause != defaults.no_fullscreen_pause:
+                live_fields.add("pause_on_fullscreen")
+            if prev.no_automute != defaults.no_automute:
+                live_fields.add("automute")
+            live_ok = (
+                self._engine.send_live_settings(
+                    self._selected_monitor, defaults, fields=live_fields
+                )
+                if live_fields
+                else True
+            )
+            if not (audio_ok and live_ok):
+                self._reapply_running_with_current_settings()
         self._show_toast("Reset to default settings")
 
     def _on_volume_changed(self, scale: Gtk.Scale) -> None:
@@ -943,11 +994,22 @@ class MainWindow(Adw.ApplicationWindow):
 
         save_config(self._config)
 
-        if not switched_audio_owner and self._engine_running and self._engine.set_live_audio(target.silent, target.volume):
-            if self._volume_debounce_id:
-                GLib.source_remove(self._volume_debounce_id)
-                self._volume_debounce_id = 0
-            return
+        if self._engine_running:
+            assignments = self._running_assignments()
+            if assignments:
+                volumes = {
+                    m: self._config.effective_settings(wp.id).volume for m, wp in assignments.items()
+                }
+                silents = {
+                    m: self._config.effective_settings(wp.id).silent for m, wp in assignments.items()
+                }
+                if self._engine.set_live_audio_routing(
+                    self._config.audio_monitor, volumes, silent_by_monitor=silents
+                ):
+                    if self._volume_debounce_id:
+                        GLib.source_remove(self._volume_debounce_id)
+                        self._volume_debounce_id = 0
+                    return
 
         if self._volume_debounce_id:
             GLib.source_remove(self._volume_debounce_id)
@@ -963,38 +1025,68 @@ class MainWindow(Adw.ApplicationWindow):
     def _on_fps_toggled(self, button: Gtk.ToggleButton, fps: int) -> None:
         if self._syncing_settings_ui or not button.get_active():
             return
+        if self._current_settings().fps == fps:
+            return
         target = self._target_settings_object()
         target.fps = fps
         save_config(self._config)
         self._sync_settings_ui()
-        self._reapply_running_with_current_settings()
+        if not (
+            self._engine_running
+            and self._engine.send_live_settings(self._selected_monitor, target, fields={"fps"})
+        ):
+            self._reapply_running_with_current_settings()
 
     def _on_scaling_toggled(self, button: Gtk.ToggleButton, mode: ScalingMode) -> None:
         if self._syncing_settings_ui or not button.get_active():
+            return
+        if self._current_settings().scaling == mode:
             return
         target = self._target_settings_object()
         target.scaling = mode
         save_config(self._config)
         self._sync_settings_ui()
-        self._reapply_running_with_current_settings()
+        if not (
+            self._engine_running
+            and self._engine.send_live_settings(self._selected_monitor, target, fields={"scaling"})
+        ):
+            self._reapply_running_with_current_settings()
 
     def _on_fullscreen_pause_toggled(self, switch: Gtk.Switch, _pspec: object) -> None:
         if self._syncing_settings_ui:
             return
+        no_fullscreen_pause = not switch.get_active()
+        if self._current_settings().no_fullscreen_pause == no_fullscreen_pause:
+            return
         target = self._target_settings_object()
-        target.no_fullscreen_pause = not switch.get_active()
+        target.no_fullscreen_pause = no_fullscreen_pause
         save_config(self._config)
         self._sync_settings_ui()
-        self._reapply_running_with_current_settings()
+        if not (
+            self._engine_running
+            and self._engine.send_live_settings(
+                self._selected_monitor, target, fields={"pause_on_fullscreen"}
+            )
+        ):
+            self._reapply_running_with_current_settings()
 
     def _on_automute_toggled(self, switch: Gtk.Switch, _pspec: object) -> None:
         if self._syncing_settings_ui:
             return
+        no_automute = not switch.get_active()
+        if self._current_settings().no_automute == no_automute:
+            return
         target = self._target_settings_object()
-        target.no_automute = not switch.get_active()
+        target.no_automute = no_automute
         save_config(self._config)
         self._sync_settings_ui()
-        self._reapply_running_with_current_settings()
+        if not (
+            self._engine_running
+            and self._engine.send_live_settings(
+                self._selected_monitor, target, fields={"automute"}
+            )
+        ):
+            self._reapply_running_with_current_settings()
 
     def _on_autostart_toggled(self, switch: Gtk.Switch, _pspec: object) -> None:
         if self._syncing_settings_ui:
@@ -1003,6 +1095,15 @@ class MainWindow(Adw.ApplicationWindow):
         self._config.autostart_enabled = enabled
         save_config(self._config)
         self._show_toast("Autostart enabled" if enabled else "Autostart disabled")
+
+    def _on_open_setup_assistant(self, *_args: object) -> None:
+        dialog = SetupAssistantDialog(self, self._config, self._on_setup_saved)
+        dialog.present()
+
+    def _on_setup_saved(self) -> None:
+        save_config(self._config)
+        self._engine = WallpaperEngineController(self._config.binary_path)
+        self._refresh_wallpapers(show_toast=True)
 
     def _on_monitor_toggled(self, button: Gtk.ToggleButton, monitor_name: str) -> None:
         if not button.get_active():
@@ -1044,7 +1145,12 @@ class MainWindow(Adw.ApplicationWindow):
 
         assignments = self._running_assignments()
         if assignments:
-            self._apply_async(assignments, self._current_settings())
+            volumes = {m: self._config.effective_settings(wp.id).volume for m, wp in assignments.items()}
+            silents = {m: self._config.effective_settings(wp.id).silent for m, wp in assignments.items()}
+            if not self._engine.set_live_audio_routing(
+                self._config.audio_monitor, volumes, silent_by_monitor=silents
+            ):
+                self._apply_async(assignments, self._current_settings())
 
     def _update_mute_button_ui(self) -> None:
         if self._mute_button.get_active():

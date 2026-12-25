@@ -2,18 +2,86 @@
 
 from __future__ import annotations
 
+import os
 import re
+import socket
+import subprocess
 from pathlib import Path
+import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from we_gui.engine import (
     ENGINE_PROC_PATTERN,
+    LIVE_AUDIO_LAUNCH_VOLUME,
     WallpaperEngineController,
     _detect_via_cosmic_randr,
+    format_live_settings_message,
+    parse_engine_launch_audio,
+    parse_pactl_clients,
     parse_pactl_sink_inputs,
 )
 from we_gui.models import Wallpaper, WallpaperSettings
+
+
+SAMPLE_NATIVE_PW_CLIENTS = (
+    "Client #1473\n"
+    "\tDriver: PipeWire\n"
+    "\tOwner Module: 2\n"
+    "\tProperties:\n"
+    '\t\tpipewire.protocol = "protocol-native"\n'
+    '\t\tpipewire.sec.pid = "85280"\n'
+    '\t\tobject.id = "135"\n'
+    '\t\tapplication.name = "linux-wallpaper"\n'
+    '\t\tapplication.process.binary = "linux-wallpaperengine"\n'
+    '\t\tapplication.process.id = "85280"\n'
+    "Client #1474\n"
+    "\tDriver: PipeWire\n"
+    "\tOwner Module: 2\n"
+    "\tProperties:\n"
+    '\t\tpipewire.protocol = "protocol-native"\n'
+    '\t\tpipewire.sec.pid = "85280"\n'
+    '\t\tobject.id = "128"\n'
+    '\t\tapplication.name = "linux-wallpaper"\n'
+    "Client #1480\n"
+    "\tDriver: PipeWire\n"
+    "\tOwner Module: 2\n"
+    "\tProperties:\n"
+    '\t\tpipewire.protocol = "protocol-native"\n'
+    '\t\tpipewire.sec.pid = "90002"\n'
+    '\t\tobject.id = "140"\n'
+    '\t\tapplication.name = "linux-wallpaper"\n'
+)
+
+SAMPLE_NATIVE_PW_SINK_INPUTS = (
+    "Sink Input #1466\n"
+    "\tDriver: PipeWire\n"
+    "\tOwner Module: n/a\n"
+    "\tClient: 1474\n"
+    "\tProperties:\n"
+    '\t\tapplication.name = "linux-wallpaper"\n'
+    '\t\tnode.name = "linux-wallpaper"\n'
+    '\t\tmedia.role = "game"\n'
+    '\t\tclient.id = "128"\n'
+    '\t\tobject.id = "143"\n'
+    "Sink Input #1467\n"
+    "\tDriver: PipeWire\n"
+    "\tOwner Module: n/a\n"
+    "\tClient: 9999\n"
+    "\tProperties:\n"
+    '\t\tapplication.name = "linux-wallpaper"\n'
+    '\t\tnode.name = "linux-wallpaper"\n'
+    '\t\tclient.id = "140"\n'
+    '\t\tobject.id = "144"\n'
+    "Sink Input #1499\n"
+    "\tDriver: PipeWire\n"
+    "\tOwner Module: n/a\n"
+    "\tClient: 1450\n"
+    "\tProperties:\n"
+    '\t\tapplication.process.id = "993"\n'
+    '\t\tapplication.process.binary = "vivaldi"\n'
+    '\t\tapplication.name = "Vivaldi"\n'
+)
 
 
 class CosmicRandrParserTests(unittest.TestCase):
@@ -122,7 +190,409 @@ class CommandBuilderTests(unittest.TestCase):
             '\t\tapplication.process.binary = "firefox"\n'
         )
         self.assertEqual(parse_pactl_sink_inputs(sample, {12345}), [42])
+        self.assertEqual(parse_pactl_sink_inputs(sample, {99999}), [])
         self.assertEqual(parse_pactl_sink_inputs(sample, None), [42])
+
+    def test_parse_pactl_native_pipewire_via_clients(self) -> None:
+        client_pids, pw_client_pids = parse_pactl_clients(SAMPLE_NATIVE_PW_CLIENTS)
+        self.assertEqual(client_pids[1474], 85280)
+        self.assertEqual(pw_client_pids[128], 85280)
+        self.assertEqual(pw_client_pids[140], 90002)
+
+        # Matched via Client: header even without application.process.id on sink-input
+        self.assertEqual(
+            parse_pactl_sink_inputs(
+                SAMPLE_NATIVE_PW_SINK_INPUTS,
+                {85280},
+                client_pids=client_pids,
+                pw_client_pids=pw_client_pids,
+            ),
+            [1466],
+        )
+        # Matched via PipeWire client.id property even when Client: serial differs
+        self.assertEqual(
+            parse_pactl_sink_inputs(
+                SAMPLE_NATIVE_PW_SINK_INPUTS,
+                {90002},
+                client_pids=client_pids,
+                pw_client_pids=pw_client_pids,
+            ),
+            [1467],
+        )
+        # Unrelated target PID must not match engine name fallback
+        self.assertEqual(
+            parse_pactl_sink_inputs(
+                SAMPLE_NATIVE_PW_SINK_INPUTS,
+                {11111},
+                client_pids=client_pids,
+                pw_client_pids=pw_client_pids,
+            ),
+            [],
+        )
+        # When target_pids is None, matches truncated 15-char comm name but not Vivaldi
+        self.assertEqual(
+            parse_pactl_sink_inputs(SAMPLE_NATIVE_PW_SINK_INPUTS, None),
+            [1466, 1467],
+        )
+
+    def test_parse_engine_launch_audio(self) -> None:
+        self.assertEqual(
+            parse_engine_launch_audio(["linux-wallpaperengine", "--silent", "--fps", "30"]),
+            (True, 0),
+        )
+        self.assertEqual(
+            parse_engine_launch_audio(["linux-wallpaperengine", "-s"]),
+            (True, 0),
+        )
+        self.assertEqual(
+            parse_engine_launch_audio(["linux-wallpaperengine", "--volume", "100"]),
+            (False, 100),
+        )
+        self.assertEqual(
+            parse_engine_launch_audio(["linux-wallpaperengine", "--volume=18"]),
+            (False, 18),
+        )
+        self.assertEqual(
+            parse_engine_launch_audio(["linux-wallpaperengine", "-v", "0"]),
+            (True, 0),
+        )
+        self.assertEqual(
+            parse_engine_launch_audio(["linux-wallpaperengine", "--screen-root", "DP-2", "--bg", "1"]),
+            (False, 15),
+        )
+
+    def test_get_monitor_pids_avoids_prefix_collision(self) -> None:
+        controller = WallpaperEngineController()
+        pgrep_out = (
+            "101 /usr/local/bin/linux-wallpaperengine --volume 100 --screen-root DP-1 --bg /a\n"
+            "202 /usr/local/bin/linux-wallpaperengine --volume 100 --screen-root DP-10 --bg /b\n"
+        )
+        with patch(
+            "we_gui.engine.subprocess.run",
+            return_value=subprocess.CompletedProcess(["pgrep"], 0, stdout=pgrep_out, stderr=""),
+        ):
+            self.assertEqual(controller.get_monitor_pids("DP-1"), [101])
+            self.assertEqual(controller.get_monitor_pids("DP-10"), [202])
+
+
+class LiveAudioControllerTests(unittest.TestCase):
+    def _fake_pactl_check_output(self, cmd: list[str], **_kwargs: object) -> str:
+        if cmd == ["pactl", "list", "clients"]:
+            return SAMPLE_NATIVE_PW_CLIENTS
+        if cmd == ["pactl", "list", "sink-inputs"]:
+            return SAMPLE_NATIVE_PW_SINK_INPUTS
+        raise AssertionError(f"Unexpected check_output command: {cmd}")
+
+    def test_set_live_audio_matches_native_pipewire_and_sets_volume_before_unmute(self) -> None:
+        controller = WallpaperEngineController()
+        controller._audio_monitor = "DP-2"
+        pgrep_out = (
+            "85280 /usr/local/bin/linux-wallpaperengine --volume 100 --screen-root DP-2 --bg /a\n"
+            "90002 /usr/local/bin/linux-wallpaperengine --volume 100 --screen-root DP-3 --bg /b\n"
+        )
+        run_calls: list[list[str]] = []
+
+        def fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            if cmd[0] == "pgrep":
+                return subprocess.CompletedProcess(cmd, 0, stdout=pgrep_out, stderr="")
+            run_calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        with (
+            patch("we_gui.engine.shutil.which", return_value="/usr/bin/pactl"),
+            patch("we_gui.engine.subprocess.run", side_effect=fake_run),
+            patch("we_gui.engine.subprocess.check_output", side_effect=self._fake_pactl_check_output),
+            patch("we_gui.engine._read_pid_cmdline", return_value=["linux-wallpaperengine", "--volume", "100"]),
+        ):
+            ok = controller.set_live_audio(False, 35)
+
+        self.assertTrue(ok)
+        self.assertEqual(
+            run_calls,
+            [
+                ["pactl", "set-sink-input-volume", "1466", "35%"],
+                ["pactl", "set-sink-input-mute", "1466", "0"],
+            ],
+        )
+
+    def test_set_live_audio_mute_zeroes_volume_for_automute_detector(self) -> None:
+        controller = WallpaperEngineController()
+        controller._audio_monitor = "DP-2"
+        pgrep_out = "85280 /usr/local/bin/linux-wallpaperengine --volume 100 --screen-root DP-2 --bg /a\n"
+        run_calls: list[list[str]] = []
+
+        def fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            if cmd[0] == "pgrep":
+                return subprocess.CompletedProcess(cmd, 0, stdout=pgrep_out, stderr="")
+            run_calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        with (
+            patch("we_gui.engine.shutil.which", return_value="/usr/bin/pactl"),
+            patch("we_gui.engine.subprocess.run", side_effect=fake_run),
+            patch("we_gui.engine.subprocess.check_output", side_effect=self._fake_pactl_check_output),
+            patch("we_gui.engine._read_pid_cmdline", return_value=["linux-wallpaperengine", "--volume", "100"]),
+        ):
+            ok = controller.set_live_audio(True, 0)
+
+        self.assertTrue(ok)
+        self.assertEqual(
+            run_calls,
+            [
+                ["pactl", "set-sink-input-mute", "1466", "1"],
+                ["pactl", "set-sink-input-volume", "1466", "0%"],
+            ],
+        )
+
+    def test_set_live_audio_refuses_unmute_on_silent_process_but_allows_mute(self) -> None:
+        controller = WallpaperEngineController()
+        pgrep_out = "85280 /usr/local/bin/linux-wallpaperengine --silent --screen-root DP-2 --bg /a\n"
+
+        with (
+            patch("we_gui.engine.shutil.which", return_value="/usr/bin/pactl"),
+            patch(
+                "we_gui.engine.subprocess.run",
+                return_value=subprocess.CompletedProcess(["pgrep"], 0, stdout=pgrep_out, stderr=""),
+            ),
+            patch("we_gui.engine._read_pid_cmdline", return_value=["linux-wallpaperengine", "--silent"]),
+        ):
+            self.assertFalse(controller.set_live_audio(False, 50, monitor="DP-2"))
+            self.assertTrue(controller.set_live_audio(True, 0, monitor="DP-2"))
+
+    def test_set_live_audio_refuses_unmute_without_owner_when_multiple_running(self) -> None:
+        controller = WallpaperEngineController()
+        with (
+            patch("we_gui.engine.shutil.which", return_value="/usr/bin/pactl"),
+            patch.object(controller, "get_running_pids", return_value=[85280, 90002]),
+        ):
+            self.assertFalse(controller.set_live_audio(False, 50))
+
+    def test_set_live_audio_routing_switches_owner_without_restart(self) -> None:
+        controller = WallpaperEngineController()
+        pgrep_out = (
+            "85280 /usr/local/bin/linux-wallpaperengine --volume 100 --screen-root DP-2 --bg /a\n"
+            "90002 /usr/local/bin/linux-wallpaperengine --volume 100 --screen-root DP-3 --bg /b\n"
+        )
+        run_calls: list[list[str]] = []
+
+        def fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            if cmd[0] == "pgrep":
+                return subprocess.CompletedProcess(cmd, 0, stdout=pgrep_out, stderr="")
+            run_calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        with (
+            patch("we_gui.engine.shutil.which", return_value="/usr/bin/pactl"),
+            patch("we_gui.engine.subprocess.run", side_effect=fake_run),
+            patch("we_gui.engine.subprocess.check_output", side_effect=self._fake_pactl_check_output),
+            patch("we_gui.engine._read_pid_cmdline", return_value=["linux-wallpaperengine", "--volume", "100"]),
+        ):
+            ok = controller.set_live_audio_routing("DP-3", {"DP-2": 40, "DP-3": 17})
+
+        self.assertTrue(ok)
+        self.assertEqual(controller._audio_monitor, "DP-3")
+        self.assertEqual(
+            run_calls,
+            [
+                ["pactl", "set-sink-input-mute", "1466", "1"],
+                ["pactl", "set-sink-input-volume", "1466", "0%"],
+                ["pactl", "set-sink-input-volume", "1467", "17%"],
+                ["pactl", "set-sink-input-mute", "1467", "0"],
+            ],
+        )
+
+    def test_set_live_audio_routing_atomic_when_target_launched_silent(self) -> None:
+        controller = WallpaperEngineController()
+        controller._audio_monitor = "DP-2"
+        pgrep_out = (
+            "85280 /usr/local/bin/linux-wallpaperengine --volume 100 --screen-root DP-2 --bg /a\n"
+            "90002 /usr/local/bin/linux-wallpaperengine --silent --screen-root DP-3 --bg /b\n"
+        )
+        run_calls: list[list[str]] = []
+
+        def fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            if cmd[0] == "pgrep":
+                return subprocess.CompletedProcess(cmd, 0, stdout=pgrep_out, stderr="")
+            run_calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        def fake_cmdline(pid: int) -> list[str]:
+            return (
+                ["linux-wallpaperengine", "--volume", "100"]
+                if pid == 85280
+                else ["linux-wallpaperengine", "--silent"]
+            )
+
+        with (
+            patch("we_gui.engine.shutil.which", return_value="/usr/bin/pactl"),
+            patch("we_gui.engine.subprocess.run", side_effect=fake_run),
+            patch("we_gui.engine._read_pid_cmdline", side_effect=fake_cmdline),
+        ):
+            ok = controller.set_live_audio_routing("DP-3", {"DP-2": 40, "DP-3": 17})
+
+        self.assertFalse(ok)
+        self.assertEqual(controller._audio_monitor, "DP-2")
+        self.assertEqual(run_calls, [])
+
+    def test_apply_all_launches_live_audio_when_pactl_present_and_silent_without(self) -> None:
+        wp1 = Wallpaper(id="111", title="One", wallpaper_type="scene", path=Path("/ws/111"))
+        wp2 = Wallpaper(id="222", title="Two", wallpaper_type="scene", path=Path("/ws/222"))
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # With pactl: launches both with --volume 100 (no --silent) and mutes DP-3 via pactl
+            controller = WallpaperEngineController()
+            spawned_cmds: list[list[str]] = []
+            pactl_calls: list[list[str]] = []
+            pids = iter([85280, 90002])
+
+            def fake_popen(cmd: list[str], **_kwargs: object) -> MagicMock:
+                spawned_cmds.append(cmd)
+                proc = MagicMock()
+                proc.pid = next(pids)
+                proc.poll.return_value = None
+                return proc
+
+            def fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+                if cmd[0] == "pactl":
+                    pactl_calls.append(cmd)
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+            with (
+                patch("we_gui.engine.get_config_dir", return_value=Path(tmpdir)),
+                patch.object(WallpaperEngineController, "binary", Path("/usr/local/bin/linux-wallpaperengine")),
+                patch("we_gui.engine.shutil.which", return_value="/usr/bin/pactl"),
+                patch("we_gui.engine.subprocess.Popen", side_effect=fake_popen),
+                patch("we_gui.engine.subprocess.run", side_effect=fake_run),
+                patch("we_gui.engine.subprocess.check_output", side_effect=self._fake_pactl_check_output),
+                patch("we_gui.engine._read_pid_cmdline", return_value=["linux-wallpaperengine", "--volume", "100"]),
+                patch("we_gui.engine.time.sleep"),
+                patch("we_gui.engine.time.monotonic", side_effect=[0.0, 1.0]),
+            ):
+                controller.apply_all(
+                    {"DP-2": wp1, "DP-3": wp2},
+                    settings_by_monitor={
+                        "DP-2": WallpaperSettings(silent=False, volume=22),
+                        "DP-3": WallpaperSettings(silent=False, volume=45),
+                    },
+                    audio_monitor="DP-2",
+                )
+
+            self.assertEqual(len(spawned_cmds), 2)
+            for cmd in spawned_cmds:
+                self.assertNotIn("--silent", cmd)
+                self.assertIn("--volume", cmd)
+                self.assertEqual(cmd[cmd.index("--volume") + 1], str(LIVE_AUDIO_LAUNCH_VOLUME))
+            self.assertEqual(
+                pactl_calls,
+                [
+                    ["pactl", "set-sink-input-volume", "1466", "22%"],
+                    ["pactl", "set-sink-input-mute", "1466", "0"],
+                    ["pactl", "set-sink-input-mute", "1467", "1"],
+                    ["pactl", "set-sink-input-volume", "1467", "0%"],
+                ],
+            )
+
+            # Without pactl: falls back to --silent on non-audio monitor
+            controller_no_pa = WallpaperEngineController()
+            spawned_no_pa: list[list[str]] = []
+
+            def fake_popen_no_pa(cmd: list[str], **_kwargs: object) -> MagicMock:
+                spawned_no_pa.append(cmd)
+                proc = MagicMock()
+                proc.pid = 70001
+                proc.poll.return_value = None
+                return proc
+
+            with (
+                patch("we_gui.engine.get_config_dir", return_value=Path(tmpdir)),
+                patch.object(WallpaperEngineController, "binary", Path("/usr/local/bin/linux-wallpaperengine")),
+                patch("we_gui.engine.shutil.which", return_value=None),
+                patch("we_gui.engine.subprocess.Popen", side_effect=fake_popen_no_pa),
+                patch("we_gui.engine.subprocess.run", return_value=subprocess.CompletedProcess(["pgrep"], 1, "", "")),
+                patch("we_gui.engine.time.sleep"),
+            ):
+                controller_no_pa.apply_monitor(
+                    "DP-3",
+                    wp2,
+                    WallpaperSettings(silent=False, volume=45),
+                    allow_audio=False,
+                )
+
+            self.assertIn("--silent", spawned_no_pa[0])
+
+
+class LiveSettingsSocketTests(unittest.TestCase):
+    def test_format_live_settings_message(self) -> None:
+        cfg = WallpaperSettings(fps=60, scaling="fit", no_fullscreen_pause=True, no_automute=False)
+        self.assertEqual(
+            format_live_settings_message(cfg),
+            b"fps=60\nscaling=fit\npause_on_fullscreen=0\nautomute=1\n",
+        )
+        self.assertEqual(format_live_settings_message(cfg, fields={"fps"}), b"fps=60\n")
+        self.assertEqual(
+            format_live_settings_message(cfg, fields={"scaling", "automute"}),
+            b"scaling=fit\nautomute=1\n",
+        )
+        self.assertEqual(format_live_settings_message(cfg, fields=set()), b"")
+
+    def test_send_live_settings_delivers_datagram_only_to_target_monitor(self) -> None:
+        controller = WallpaperEngineController()
+        pgrep_out = (
+            "41001 /usr/local/bin/linux-wallpaperengine --volume 100 --screen-root DP-2 --bg /a\n"
+            "41002 /usr/local/bin/linux-wallpaperengine --volume 100 --screen-root DP-3 --bg /b\n"
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sock_dp2 = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            sock_dp3 = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            try:
+                sock_dp2.bind(os.path.join(tmpdir, "linux-wallpaperengine-41001.sock"))
+                sock_dp3.bind(os.path.join(tmpdir, "linux-wallpaperengine-41002.sock"))
+                sock_dp2.settimeout(1.0)
+                sock_dp3.settimeout(0.05)
+
+                with (
+                    patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmpdir}),
+                    patch(
+                        "we_gui.engine.subprocess.run",
+                        return_value=subprocess.CompletedProcess(["pgrep"], 0, stdout=pgrep_out, stderr=""),
+                    ),
+                ):
+                    ok = controller.send_live_settings(
+                        "DP-2",
+                        WallpaperSettings(fps=120, scaling="stretch", no_fullscreen_pause=False, no_automute=True),
+                        fields={"fps", "scaling"},
+                    )
+
+                self.assertTrue(ok)
+                self.assertEqual(sock_dp2.recv(256), b"fps=120\nscaling=stretch\n")
+                with self.assertRaises(TimeoutError):
+                    sock_dp3.recv(256)
+            finally:
+                sock_dp2.close()
+                sock_dp3.close()
+
+    def test_send_live_settings_returns_false_without_socket_or_pid(self) -> None:
+        controller = WallpaperEngineController()
+        pgrep_out = "41999 /usr/local/bin/linux-wallpaperengine --volume 100 --screen-root DP-2 --bg /a\n"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with (
+                patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmpdir}),
+                patch(
+                    "we_gui.engine.subprocess.run",
+                    return_value=subprocess.CompletedProcess(["pgrep"], 0, stdout=pgrep_out, stderr=""),
+                ),
+            ):
+                self.assertFalse(
+                    controller.send_live_settings("DP-2", WallpaperSettings(fps=60), fields={"fps"})
+                )
+
+            with patch(
+                "we_gui.engine.subprocess.run",
+                return_value=subprocess.CompletedProcess(["pgrep"], 1, stdout="", stderr=""),
+            ):
+                self.assertFalse(
+                    controller.send_live_settings("DP-2", WallpaperSettings(fps=60), fields={"fps"})
+                )
 
 
 if __name__ == "__main__":

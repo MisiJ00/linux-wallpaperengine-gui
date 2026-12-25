@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "linux-wallpaperengine-gui"
-version = "0.1.0"
+version = "0.2.0"
 description = "A modern GTK4/Libadwaita GUI manager for linux-wallpaperengine"
 readme = "README.md"
 license = { file = "LICENSE" }
