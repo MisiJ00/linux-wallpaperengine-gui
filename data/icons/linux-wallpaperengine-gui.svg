@@ -1,19 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#6246ea"/>
-      <stop offset="55%" stop-color="#2b7fff"/>
-      <stop offset="100%" stop-color="#10a37f"/>
-    </linearGradient>
-    <linearGradient id="glow" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/>
-      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.0"/>
-    </linearGradient>
-  </defs>
-  <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#bg)"/>
-  <rect x="8" y="8" width="112" height="56" rx="26" fill="url(#glow)"/>
-  <rect x="24" y="30" width="80" height="54" rx="10" fill="#141418" fill-opacity="0.72" stroke="#ffffff" stroke-opacity="0.35" stroke-width="2.5"/>
-  <path d="M32 76 L52 54 L68 68 L80 56 L96 76 Z" fill="#ffffff" fill-opacity="0.9"/>
-  <circle cx="44" cy="46" r="6" fill="#ffd166"/>
-  <rect x="46" y="92" width="36" height="6" rx="3" fill="#ffffff" fill-opacity="0.88"/>
+  <!-- Flat graphite tile with subtle hairline -->
+  <rect x="8" y="8" width="112" height="112" rx="24" fill="#19191b" stroke="#ffffff" stroke-opacity="0.10" stroke-width="2"/>
+  <!-- Display bezel -->
+  <rect x="24" y="28" width="80" height="54" rx="8" fill="#111113" stroke="#ededed" stroke-opacity="0.88" stroke-width="3"/>
+  <!-- Minimal architectural landscape silhouette inside display -->
+  <path d="M32 74 L52 54 L66 66 L78 56 L96 74 Z" fill="#ededed" fill-opacity="0.85"/>
+  <!-- Signature live status dot -->
+  <circle cx="88" cy="40" r="4.5" fill="#3584e4"/>
+  <!-- Display stand -->
+  <rect x="58" y="82" width="12" height="8" fill="#ededed" fill-opacity="0.70"/>
+  <rect x="44" y="90" width="40" height="5" rx="2.5" fill="#ededed" fill-opacity="0.88"/>
 </svg>

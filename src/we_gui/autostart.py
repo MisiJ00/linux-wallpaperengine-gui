@@ -1,0 +1,167 @@
+"""XDG autostart desktop entry management and last-state wallpaper restoration."""
+
+from __future__ import annotations
+
+import inspect
+import os
+from pathlib import Path
+
+from .config import load_config
+from .engine import WallpaperEngineController
+from .models import AppConfig, Wallpaper, WallpaperSettings
+from .scanner import scan_wallpapers
+
+AUTOSTART_FILENAME = "linux-wallpaperengine-gui-restore.desktop"
+LOCAL_BIN_RELPATH = Path(".local") / "bin" / "linux-wallpaperengine-gui"
+FALLBACK_EXEC_CMD = "/usr/bin/python3 -m we_gui.main --restore"
+
+
+def get_autostart_dir() -> Path:
+    """Return the XDG autostart directory ($XDG_CONFIG_HOME/autostart or ~/.config/autostart)."""
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    base = Path(xdg) if xdg else Path.home() / ".config"
+    return base / "autostart"
+
+
+def get_autostart_file() -> Path:
+    """Return the path to the autostart .desktop entry for restoring wallpapers."""
+    return get_autostart_dir() / AUTOSTART_FILENAME
+
+
+def _default_exec_cmd() -> str:
+    local_bin = Path.home() / LOCAL_BIN_RELPATH
+    if local_bin.is_file():
+        return f"{local_bin} --restore"
+    return FALLBACK_EXEC_CMD
+
+
+def is_autostart_enabled() -> bool:
+    """Return True if the autostart .desktop entry exists and is not disabled."""
+    path = get_autostart_file()
+    if not path.is_file():
+        return False
+    try:
+        content = path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return False
+
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = (part.strip() for part in line.split("=", 1))
+        if key == "Hidden" and value.lower() == "true":
+            return False
+        if key == "X-GNOME-Autostart-enabled" and value.lower() == "false":
+            return False
+    return True
+
+
+def enable_autostart(exec_cmd: str | None = None) -> Path:
+    """Create or update the XDG autostart .desktop entry and return its path."""
+    cmd = exec_cmd.strip() if exec_cmd else _default_exec_cmd()
+    entry = "\n".join(
+        [
+            "[Desktop Entry]",
+            "Type=Application",
+            "Name=Wallpaper Engine GUI (Restore)",
+            "Comment=Restore active Wallpaper Engine wallpapers on login",
+            f"Exec={cmd}",
+            "Icon=linux-wallpaperengine-gui",
+            "Terminal=false",
+            "NoDisplay=true",
+            "Hidden=false",
+            "X-GNOME-Autostart-enabled=true",
+            "",
+        ]
+    )
+    path = get_autostart_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(entry, encoding="utf-8")
+    return path
+
+
+def disable_autostart() -> None:
+    """Remove the XDG autostart .desktop entry if it exists."""
+    get_autostart_file().unlink(missing_ok=True)
+
+
+def set_autostart(enabled: bool) -> bool:
+    """Enable or disable autostart and return the resulting enabled state."""
+    if enabled:
+        enable_autostart()
+    else:
+        disable_autostart()
+    return is_autostart_enabled()
+
+
+def _invoke_apply_all(
+    controller: WallpaperEngineController,
+    assignments: dict[str, Wallpaper],
+    default_settings: WallpaperSettings,
+    settings_by_monitor: dict[str, WallpaperSettings],
+    audio_monitor: str | None,
+) -> None:
+    try:
+        sig = inspect.signature(controller.apply_all)
+        params = sig.parameters
+        accepts_kwargs = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    except (TypeError, ValueError):
+        params = {}
+        accepts_kwargs = False
+
+    kwargs: dict[str, object] = {}
+    if accepts_kwargs or "settings_by_monitor" in params:
+        kwargs["settings_by_monitor"] = settings_by_monitor
+    if accepts_kwargs or "audio_monitor" in params:
+        kwargs["audio_monitor"] = audio_monitor
+
+    if kwargs:
+        controller.apply_all(assignments, default_settings, **kwargs)
+    else:
+        controller.apply_all(assignments, default_settings)
+
+
+def restore_last_state(config: AppConfig | None = None) -> int:
+    """Restore previously active wallpapers from config.
+
+    Returns the number of displays restored, or 0 if there are no valid saved
+    assignments or the linux-wallpaperengine binary cannot be found.
+    """
+    cfg = config if config is not None else load_config()
+    if not cfg.active_wallpapers:
+        return 0
+
+    controller = WallpaperEngineController(cfg.binary_path)
+    if controller.binary is None:
+        return 0
+
+    wallpapers = scan_wallpapers(cfg.custom_workshop_dirs)
+    wallpapers_by_id = {wp.id: wp for wp in wallpapers}
+
+    assignments: dict[str, Wallpaper] = {}
+    settings_by_monitor: dict[str, WallpaperSettings] = {}
+    for monitor, wp_id in cfg.active_wallpapers.items():
+        if not monitor:
+            continue
+        wp = wallpapers_by_id.get(wp_id)
+        if wp is None:
+            continue
+        assignments[monitor] = wp
+        if hasattr(cfg, "effective_settings"):
+            settings_by_monitor[monitor] = cfg.effective_settings(wp.id)
+        else:
+            settings_by_monitor[monitor] = cfg.default_settings
+
+    if not assignments:
+        return 0
+
+    audio_monitor = getattr(cfg, "audio_monitor", None)
+    _invoke_apply_all(
+        controller,
+        assignments,
+        cfg.default_settings,
+        settings_by_monitor,
+        audio_monitor,
+    )
+    return len(assignments)

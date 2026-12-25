@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import threading
 
 import gi
 
@@ -14,14 +15,21 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango  # noqa: E402
 
 from ..models import Wallpaper  # noqa: E402
 
-CARD_WIDTH = 240
-PREVIEW_HEIGHT = 135
+CARD_WIDTH = 172
+PREVIEW_HEIGHT = 97
 
+_SHUTDOWN_EVENT = threading.Event()
 _THUMBNAIL_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="we-thumb")
 
 
+def shutdown_thumbnail_loader() -> None:
+    """Cancel queued thumbnail jobs so the application exits immediately."""
+    _SHUTDOWN_EVENT.set()
+    _THUMBNAIL_EXECUTOR.shutdown(wait=False, cancel_futures=True)
+
+
 class WallpaperCard(Gtk.Box):
-    """Displays a wallpaper thumbnail, type badge, title, and active status."""
+    """Displays a wallpaper thumbnail, quiet type tag, title, and live status."""
 
     def __init__(self, wallpaper: Wallpaper, is_active: bool = False) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
@@ -46,35 +54,43 @@ class WallpaperCard(Gtk.Box):
         self._picture.set_can_shrink(True)
 
         self._fallback_icon = Gtk.Image.new_from_icon_name("image-x-generic-symbolic")
-        self._fallback_icon.set_pixel_size(40)
+        self._fallback_icon.set_pixel_size(32)
         self._fallback_icon.set_opacity(0.35)
         self._fallback_icon.set_halign(Gtk.Align.CENTER)
         self._fallback_icon.set_valign(Gtk.Align.CENTER)
 
         self._preview_stack = Gtk.Stack()
         self._preview_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
-        self._preview_stack.set_transition_duration(180)
+        self._preview_stack.set_transition_duration(160)
         self._preview_stack.add_named(self._fallback_icon, "fallback")
         self._preview_stack.add_named(self._picture, "image")
         self._preview_stack.set_visible_child_name("fallback")
 
         overlay.set_child(self._preview_stack)
 
-        # Type badge (top-right)
-        badge = Gtk.Label(label=wallpaper.display_type.upper())
+        # Quiet neutral type tag (top-right, sentence case)
+        badge = Gtk.Label(label=wallpaper.display_type)
         badge.add_css_class("type-badge")
-        if wallpaper.wallpaper_type in ("scene", "video", "web"):
-            badge.add_css_class(wallpaper.wallpaper_type)
         badge.set_halign(Gtk.Align.END)
         badge.set_valign(Gtk.Align.START)
         overlay.add_overlay(badge)
 
-        # Active badge (top-left)
-        self._active_badge = Gtk.Label(label="ACTIVE")
-        self._active_badge.add_css_class("active-badge")
-        self._active_badge.set_halign(Gtk.Align.START)
-        self._active_badge.set_valign(Gtk.Align.START)
-        overlay.add_overlay(self._active_badge)
+        # Signature live status indicator (top-left)
+        self._active_chip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self._active_chip.add_css_class("active-chip")
+        self._active_chip.set_halign(Gtk.Align.START)
+        self._active_chip.set_valign(Gtk.Align.START)
+
+        dot = Gtk.Box()
+        dot.add_css_class("live-dot")
+        dot.set_valign(Gtk.Align.CENTER)
+        self._active_chip.append(dot)
+
+        active_label = Gtk.Label(label="Active")
+        active_label.add_css_class("active-chip-label")
+        self._active_chip.append(active_label)
+
+        overlay.add_overlay(self._active_chip)
 
         self.append(overlay)
 
@@ -86,18 +102,18 @@ class WallpaperCard(Gtk.Box):
         title_label.add_css_class("card-title")
         title_label.set_xalign(0)
         title_label.set_ellipsize(Pango.EllipsizeMode.END)
-        title_label.set_max_width_chars(24)
+        title_label.set_max_width_chars(18)
         title_label.set_lines(1)
         meta.append(title_label)
 
-        subtitle_text = f"ID: {wallpaper.id}"
+        subtitle_text = wallpaper.id
         if wallpaper.tags:
             subtitle_text = " · ".join(wallpaper.tags[:2])
         subtitle_label = Gtk.Label(label=subtitle_text)
         subtitle_label.add_css_class("card-subtitle")
         subtitle_label.set_xalign(0)
         subtitle_label.set_ellipsize(Pango.EllipsizeMode.END)
-        subtitle_label.set_max_width_chars(28)
+        subtitle_label.set_max_width_chars(20)
         meta.append(subtitle_label)
 
         self.append(meta)
@@ -107,16 +123,16 @@ class WallpaperCard(Gtk.Box):
         self._load_thumbnail_async()
 
     def _build_tooltip(self) -> str:
-        lines = [self.wallpaper.title, f"Type: {self.wallpaper.display_type}  |  ID: {self.wallpaper.id}"]
+        lines = [self.wallpaper.title, f"{self.wallpaper.display_type} · {self.wallpaper.id}"]
         if self.wallpaper.tags:
-            lines.append("Tags: " + ", ".join(self.wallpaper.tags[:5]))
+            lines.append(", ".join(self.wallpaper.tags[:5]))
         return "\n".join(lines)
 
     def _on_destroy(self, *_args: object) -> None:
         self._destroyed = True
 
     def set_active(self, active: bool) -> None:
-        self._active_badge.set_visible(active)
+        self._active_chip.set_visible(active)
         if active:
             self.add_css_class("active")
         else:
@@ -124,10 +140,12 @@ class WallpaperCard(Gtk.Box):
 
     def _load_thumbnail_async(self) -> None:
         preview = self.wallpaper.preview_path
-        if preview is None:
+        if preview is None or _SHUTDOWN_EVENT.is_set():
             return
 
         def worker() -> None:
+            if self._destroyed or _SHUTDOWN_EVENT.is_set():
+                return
             try:
                 pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
                     str(preview),
@@ -135,16 +153,19 @@ class WallpaperCard(Gtk.Box):
                     PREVIEW_HEIGHT * 2,
                     True,
                 )
-                if pixbuf is not None:
-                    texture = Gdk.Texture.new_for_pixbuf(pixbuf)
-                    GLib.idle_add(self._apply_texture, texture)
+                if pixbuf is not None and not self._destroyed and not _SHUTDOWN_EVENT.is_set():
+                    GLib.idle_add(self._apply_pixbuf, pixbuf)
             except Exception:
                 return
 
-        _THUMBNAIL_EXECUTOR.submit(worker)
+        try:
+            _THUMBNAIL_EXECUTOR.submit(worker)
+        except RuntimeError:
+            return
 
-    def _apply_texture(self, texture: Gdk.Texture) -> bool:
-        if not self._destroyed:
+    def _apply_pixbuf(self, pixbuf: GdkPixbuf.Pixbuf) -> bool:
+        if not self._destroyed and not _SHUTDOWN_EVENT.is_set():
+            texture = Gdk.Texture.new_for_pixbuf(pixbuf)
             self._picture.set_paintable(texture)
             self._preview_stack.set_visible_child_name("image")
         return False

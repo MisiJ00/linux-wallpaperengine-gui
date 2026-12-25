@@ -1,46 +1,72 @@
-"""Main application window with preview gallery, search, and type filters."""
+"""Main application window with compact gallery, header monitor switcher, and right inspector."""
 
 from __future__ import annotations
+
+from dataclasses import replace
+import threading
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
+gi.require_version("Gdk", "4.0")
+gi.require_version("GdkPixbuf", "2.0")
 
-from gi.repository import Adw, Gio, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
 from .. import APP_NAME  # noqa: E402
+from ..autostart import is_autostart_enabled, set_autostart  # noqa: E402
 from ..config import load_config, save_config  # noqa: E402
 from ..engine import WallpaperEngineController, detect_monitors  # noqa: E402
-from ..models import AppConfig, Monitor, Wallpaper  # noqa: E402
+from ..models import AppConfig, Monitor, ScalingMode, Wallpaper, WallpaperSettings  # noqa: E402
 from ..scanner import scan_wallpapers  # noqa: E402
-from .wallpaper_card import WallpaperCard  # noqa: E402
+from .wallpaper_card import WallpaperCard, shutdown_thumbnail_loader  # noqa: E402
 
 
 class MainWindow(Adw.ApplicationWindow):
-    """Primary window hosting the wallpaper preview gallery."""
+    """Operate-mode studio window hosting the wallpaper gallery and right-side inspector."""
 
     def __init__(self, application: Adw.Application) -> None:
         super().__init__(application=application)
         self.set_title(APP_NAME)
-        self.set_default_size(1060, 720)
-        self.set_size_request(520, 420)
+        self.set_default_size(1200, 760)
+        self.set_size_request(720, 480)
 
         self._config: AppConfig = load_config()
         self._engine = WallpaperEngineController(self._config.binary_path)
         self._monitors: list[Monitor] = detect_monitors()
+        self._selected_monitor: str = self._default_monitor_name()
         self._wallpapers: list[Wallpaper] = []
+        self._wallpapers_by_id: dict[str, Wallpaper] = {}
         self._cards_by_id: dict[str, WallpaperCard] = {}
         self._active_filter: str = "all"
         self._search_query: str = ""
         self._filter_buttons: dict[str, Gtk.ToggleButton] = {}
+        self._filter_count_labels: dict[str, Gtk.Label] = {}
+        self._monitor_buttons: dict[str, Gtk.ToggleButton] = {}
+        self._monitor_dots: dict[str, Gtk.Box] = {}
+        self._audio_source_buttons: dict[str, Gtk.ToggleButton] = {}
+        self._engine_running: bool = False
+        self._syncing_settings_ui: bool = False
+        self._volume_debounce_id: int = 0
+        self._apply_seq: int = 0
+        self._fps_buttons: dict[int, Gtk.ToggleButton] = {}
+        self._scaling_buttons: dict[ScalingMode, Gtk.ToggleButton] = {}
+        self._inspector_wp_id: str | None = None
 
         self._build_ui()
         self._setup_shortcuts()
+        self.connect("close-request", self._on_close_request)
         self._refresh_wallpapers()
 
-    @property
-    def _target_monitor(self) -> str:
+    def _on_close_request(self, *_args: object) -> bool:
+        shutdown_thumbnail_loader()
+        app = self.get_application()
+        if app is not None:
+            app.quit()
+        return False
+
+    def _default_monitor_name(self) -> str:
         if self._monitors:
             for mon in self._monitors:
                 if mon.is_primary:
@@ -55,94 +81,115 @@ class MainWindow(Adw.ApplicationWindow):
         toolbar_view = Adw.ToolbarView()
         self._toast_overlay.set_child(toolbar_view)
 
-        # Header bar
+        # Compact unified HeaderBar: inline search (left), monitor switcher (center), controls (right)
         header = Adw.HeaderBar()
-        self._window_title = Adw.WindowTitle(title=APP_NAME, subtitle="")
-        header.set_title_widget(self._window_title)
 
-        # Search toggle (left)
-        self._search_button = Gtk.ToggleButton(icon_name="system-search-symbolic")
-        self._search_button.set_tooltip_text("Search wallpapers (Ctrl+F)")
-        header.pack_start(self._search_button)
+        self._search_entry = Gtk.SearchEntry()
+        self._search_entry.set_placeholder_text("Search")
+        self._search_entry.add_css_class("header-search")
+        self._search_entry.set_tooltip_text("Search by title, tag, or ID (Ctrl+F)")
+        self._search_entry.connect("search-changed", self._on_search_changed)
+        header.pack_start(self._search_entry)
 
-        # Refresh button (left)
         refresh_btn = Gtk.Button(icon_name="view-refresh-symbolic")
-        refresh_btn.set_tooltip_text("Rescan Steam Workshop folder")
+        refresh_btn.set_tooltip_text("Rescan Steam Workshop")
         refresh_btn.connect("clicked", lambda *_: self._refresh_wallpapers(show_toast=True))
         header.pack_start(refresh_btn)
 
-        # Stop wallpaper button (right)
-        self._stop_button = Gtk.Button(icon_name="media-playback-stop-symbolic")
-        self._stop_button.set_tooltip_text("Stop active wallpaper")
-        self._stop_button.add_css_class("destructive-action")
-        self._stop_button.connect("clicked", self._on_stop_clicked)
-        header.pack_end(self._stop_button)
+        # Center: segmented multi-monitor switcher
+        self._monitor_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        self._monitor_box.add_css_class("segmented-control")
+        header.set_title_widget(self._monitor_box)
+
+        # Right: inspector toggle & quick mute
+        self._inspector_toggle = Gtk.ToggleButton(icon_name="sidebar-show-right-symbolic")
+        self._inspector_toggle.set_tooltip_text("Toggle wallpaper settings")
+        header.pack_end(self._inspector_toggle)
+
+        self._mute_button = Gtk.ToggleButton()
+        self._mute_button.set_active(self._config.default_settings.silent)
+        self._update_mute_button_ui()
+        self._mute_button.connect("toggled", self._on_mute_toggled)
+        header.pack_end(self._mute_button)
 
         toolbar_view.add_top_bar(header)
 
-        # Search bar
-        self._search_bar = Gtk.SearchBar()
-        self._search_entry = Gtk.SearchEntry()
-        self._search_entry.set_placeholder_text("Search by title, tag, or Workshop ID...")
-        self._search_entry.set_hexpand(True)
-        self._search_entry.set_size_request(360, -1)
-        self._search_entry.connect("search-changed", self._on_search_changed)
-        self._search_bar.set_child(self._search_entry)
-        self._search_bar.connect_entry(self._search_entry)
-        self._search_bar.set_key_capture_widget(self)
-        self._search_button.bind_property(
-            "active",
-            self._search_bar,
-            "search-mode-enabled",
-            Gio.BindingFlags.BIDIRECTIONAL | Gio.BindingFlags.SYNC_CREATE,
-        )
-        toolbar_view.add_top_bar(self._search_bar)
-
         # Missing engine banner
         self._engine_banner = Adw.Banner(
-            title="linux-wallpaperengine binary not found in PATH — install it to apply wallpapers."
+            title="linux-wallpaperengine not found in PATH — install it to apply wallpapers"
         )
         self._engine_banner.set_revealed(self._engine.binary is None)
         toolbar_view.add_top_bar(self._engine_banner)
 
-        # Filter bar
-        filter_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        filter_box.add_css_class("filter-bar")
+        # Sub-toolbar: type filters (left), audio source selector (center, below displays), status & stop (right)
+        strip = Gtk.CenterBox()
+        strip.add_css_class("toolbar-strip")
 
+        filter_group = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        filter_group.add_css_class("segmented-control")
         first_btn: Gtk.ToggleButton | None = None
-        for key, label in (("all", "All"), ("scene", "Scene"), ("video", "Video"), ("web", "Web")):
-            btn = Gtk.ToggleButton(label=label)
-            btn.add_css_class("filter-pill")
-            btn.add_css_class("flat")
+        for key, label in (
+            ("all", "All"),
+            ("scene", "Scene"),
+            ("video", "Video"),
+            ("web", "Web"),
+            ("other", "Other"),
+        ):
+            btn = Gtk.ToggleButton()
+            btn.add_css_class("segmented-btn")
+
+            btn_content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            text_lbl = Gtk.Label(label=label)
+            count_lbl = Gtk.Label(label="0")
+            count_lbl.add_css_class("filter-count")
+            btn_content.append(text_lbl)
+            btn_content.append(count_lbl)
+            btn.set_child(btn_content)
+
             if first_btn is None:
                 btn.set_active(True)
                 first_btn = btn
             else:
                 btn.set_group(first_btn)
+
             btn.connect("toggled", self._on_filter_toggled, key)
             self._filter_buttons[key] = btn
-            filter_box.append(btn)
+            self._filter_count_labels[key] = count_lbl
+            filter_group.append(btn)
 
-        spacer = Gtk.Box()
-        spacer.set_hexpand(True)
-        filter_box.append(spacer)
+        strip.set_start_widget(filter_group)
 
-        # Quick mute toggle
-        self._mute_button = Gtk.ToggleButton()
-        self._mute_button.set_active(self._config.default_settings.silent)
-        self._mute_button.add_css_class("flat")
-        self._update_mute_button_ui()
-        self._mute_button.connect("toggled", self._on_mute_toggled)
-        filter_box.append(self._mute_button)
+        # Center: Audio source selector (Off | DP-2 | DP-3) directly under display switcher
+        self._audio_source_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        self._audio_source_box.add_css_class("segmented-control")
+        strip.set_center_widget(self._audio_source_box)
 
-        toolbar_view.add_top_bar(filter_box)
+        right_strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self._status_summary = Gtk.Label(label="")
+        self._status_summary.add_css_class("status-summary")
+        right_strip.append(self._status_summary)
+
+        self._stop_all_button = Gtk.Button(label="Stop all")
+        self._stop_all_button.add_css_class("flat")
+        self._stop_all_button.set_tooltip_text("Stop wallpapers on all displays")
+        self._stop_all_button.connect("clicked", self._on_stop_all_clicked)
+        self._stop_all_button.set_visible(False)
+        right_strip.append(self._stop_all_button)
+
+        self._stop_button = Gtk.Button(icon_name="media-playback-stop-symbolic")
+        self._stop_button.add_css_class("flat")
+        self._stop_button.connect("clicked", self._on_stop_clicked)
+        right_strip.append(self._stop_button)
+
+        strip.set_end_widget(right_strip)
+
+        toolbar_view.add_top_bar(strip)
 
         # Main content stack
         self._stack = Gtk.Stack()
         self._stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
         self._stack.set_transition_duration(150)
 
-        # Gallery view
         scrolled = Gtk.ScrolledWindow()
         scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scrolled.set_vexpand(True)
@@ -150,48 +197,276 @@ class MainWindow(Adw.ApplicationWindow):
         self._flowbox = Gtk.FlowBox()
         self._flowbox.add_css_class("wallpaper-flowbox")
         self._flowbox.set_valign(Gtk.Align.START)
-        self._flowbox.set_max_children_per_line(8)
-        self._flowbox.set_min_children_per_line(2)
-        self._flowbox.set_column_spacing(14)
-        self._flowbox.set_row_spacing(14)
+        self._flowbox.set_max_children_per_line(12)
+        self._flowbox.set_min_children_per_line(3)
+        self._flowbox.set_column_spacing(12)
+        self._flowbox.set_row_spacing(12)
         self._flowbox.set_homogeneous(True)
         self._flowbox.set_selection_mode(Gtk.SelectionMode.NONE)
         self._flowbox.set_activate_on_single_click(True)
+        self._flowbox.set_filter_func(self._filter_flowbox_child)
         self._flowbox.connect("child-activated", self._on_wallpaper_activated)
 
         scrolled.set_child(self._flowbox)
         self._stack.add_named(scrolled, "gallery")
 
-        # Empty state (no Steam wallpapers found)
         empty_page = Adw.StatusPage()
         empty_page.set_icon_name("folder-pictures-symbolic")
-        empty_page.set_title("No Wallpapers Found")
+        empty_page.set_title("No wallpapers found")
         empty_page.set_description(
-            "Subscribe to wallpapers in the Steam Workshop for Wallpaper Engine (App ID 431960), "
-            "then click Refresh."
+            "Subscribe to items in Steam Workshop for Wallpaper Engine (App ID 431960), then rescan."
         )
-        empty_refresh = Gtk.Button(label="Rescan Workshop Folder")
+        empty_refresh = Gtk.Button(label="Rescan Workshop")
         empty_refresh.add_css_class("suggested-action")
-        empty_refresh.add_css_class("pill")
         empty_refresh.set_halign(Gtk.Align.CENTER)
         empty_refresh.connect("clicked", lambda *_: self._refresh_wallpapers(show_toast=True))
         empty_page.set_child(empty_refresh)
         self._stack.add_named(empty_page, "empty")
 
-        # No filter/search results state
         no_results = Adw.StatusPage()
         no_results.set_icon_name("system-search-symbolic")
-        no_results.set_title("No Matching Wallpapers")
-        no_results.set_description("Try a different search term or reset your filter.")
-        reset_btn = Gtk.Button(label="Reset Filters")
-        reset_btn.add_css_class("pill")
+        no_results.set_title("No matching wallpapers")
+        no_results.set_description("Try a different query or reset the active filter")
+        reset_btn = Gtk.Button(label="Reset filters")
         reset_btn.set_halign(Gtk.Align.CENTER)
         reset_btn.connect("clicked", self._on_reset_filters)
         no_results.set_child(reset_btn)
         self._stack.add_named(no_results, "no_results")
 
-        toolbar_view.set_content(self._stack)
-        self._update_stop_button()
+        # Right-side Inspector SplitView
+        self._split_view = Adw.OverlaySplitView()
+        self._split_view.set_sidebar_position(Gtk.PackType.END)
+        self._split_view.set_pin_sidebar(True)
+        self._split_view.set_min_sidebar_width(284)
+        self._split_view.set_max_sidebar_width(308)
+        self._split_view.set_show_sidebar(False)
+        self._split_view.set_content(self._stack)
+        self._split_view.set_sidebar(self._build_inspector_sidebar())
+
+        self._inspector_toggle.bind_property(
+            "active",
+            self._split_view,
+            "show-sidebar",
+            GObject.BindingFlags.BIDIRECTIONAL | GObject.BindingFlags.SYNC_CREATE,
+        )
+
+        toolbar_view.set_content(self._split_view)
+
+    def _build_inspector_sidebar(self) -> Gtk.Widget:
+        scrolled = Gtk.ScrolledWindow()
+        scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scrolled.add_css_class("inspector-sidebar")
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        root.add_css_class("inspector-content")
+
+        # Selected wallpaper preview with live status overlay
+        self._inspector_preview_overlay = Gtk.Overlay()
+        self._inspector_preview_overlay.add_css_class("inspector-preview")
+        self._inspector_preview_overlay.set_size_request(252, 142)
+        self._inspector_preview_overlay.set_overflow(Gtk.Overflow.HIDDEN)
+
+        self._inspector_picture = Gtk.Picture()
+        self._inspector_picture.set_size_request(252, 142)
+        self._inspector_picture.set_content_fit(Gtk.ContentFit.COVER)
+        self._inspector_picture.set_can_shrink(True)
+        self._inspector_preview_overlay.set_child(self._inspector_picture)
+
+        self._inspector_status_chip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self._inspector_status_chip.add_css_class("active-chip")
+        self._inspector_status_chip.set_halign(Gtk.Align.START)
+        self._inspector_status_chip.set_valign(Gtk.Align.START)
+        status_dot = Gtk.Box()
+        status_dot.add_css_class("live-dot")
+        status_dot.set_valign(Gtk.Align.CENTER)
+        self._inspector_status_chip.append(status_dot)
+        self._inspector_status_label = Gtk.Label(label="Active")
+        self._inspector_status_label.add_css_class("active-chip-label")
+        self._inspector_status_chip.append(self._inspector_status_label)
+        self._inspector_preview_overlay.add_overlay(self._inspector_status_chip)
+
+        self._inspector_preview_overlay.set_visible(False)
+        root.append(self._inspector_preview_overlay)
+
+        # Identity block: title, metadata, tags
+        identity_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self._inspector_title = Gtk.Label(label="Default settings")
+        self._inspector_title.add_css_class("inspector-title")
+        self._inspector_title.set_xalign(0)
+        self._inspector_title.set_wrap(True)
+        self._inspector_title.set_lines(2)
+        self._inspector_title.set_ellipsize(Pango.EllipsizeMode.END)
+        identity_box.append(self._inspector_title)
+
+        self._inspector_meta = Gtk.Label(label="Select a wallpaper to customize")
+        self._inspector_meta.add_css_class("inspector-meta")
+        self._inspector_meta.set_xalign(0)
+        self._inspector_meta.set_ellipsize(Pango.EllipsizeMode.END)
+        identity_box.append(self._inspector_meta)
+
+        self._inspector_tags_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self._inspector_tags_box.set_margin_top(4)
+        self._inspector_tags_box.set_visible(False)
+        identity_box.append(self._inspector_tags_box)
+        root.append(identity_box)
+
+        # Group 1: Audio (live PipeWire/PulseAudio control)
+        audio_group = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        audio_group.add_css_class("inspector-group")
+
+        audio_heading_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        audio_heading = Gtk.Label(label="Audio")
+        audio_heading.add_css_class("inspector-section-title")
+        audio_heading.set_xalign(0)
+        audio_heading.set_hexpand(True)
+        audio_heading_row.append(audio_heading)
+
+        self._volume_value_label = Gtk.Label(label="50%")
+        self._volume_value_label.add_css_class("settings-value")
+        audio_heading_row.append(self._volume_value_label)
+        audio_group.append(audio_heading_row)
+
+        self._volume_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
+        self._volume_scale.set_draw_value(False)
+        self._volume_scale.set_hexpand(True)
+        self._volume_scale.connect("value-changed", self._on_volume_changed)
+        audio_group.append(self._volume_scale)
+
+        am_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        am_lbl = Gtk.Label(label="Automute on other audio")
+        am_lbl.add_css_class("settings-label")
+        am_lbl.set_xalign(0)
+        am_lbl.set_hexpand(True)
+        self._automute_switch = Gtk.Switch()
+        self._automute_switch.set_valign(Gtk.Align.CENTER)
+        self._automute_switch.connect("notify::active", self._on_automute_toggled)
+        am_row.append(am_lbl)
+        am_row.append(self._automute_switch)
+        audio_group.append(am_row)
+
+        root.append(audio_group)
+
+        # Group 2: Display & performance
+        perf_group = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        perf_group.add_css_class("inspector-group")
+
+        perf_heading = Gtk.Label(label="Display & performance")
+        perf_heading.add_css_class("inspector-section-title")
+        perf_heading.set_xalign(0)
+        perf_group.append(perf_heading)
+
+        # Frame rate segmented control
+        fps_block = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        fps_lbl = Gtk.Label(label="Frame rate (FPS)")
+        fps_lbl.add_css_class("settings-label")
+        fps_lbl.set_xalign(0)
+        fps_block.append(fps_lbl)
+
+        fps_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        fps_row.add_css_class("segmented-control")
+        first_fps: Gtk.ToggleButton | None = None
+        for fps in (15, 30, 60, 120):
+            btn = Gtk.ToggleButton(label=f"{fps}")
+            btn.add_css_class("segmented-btn")
+            btn.set_hexpand(True)
+            if first_fps is None:
+                first_fps = btn
+            else:
+                btn.set_group(first_fps)
+            btn.connect("toggled", self._on_fps_toggled, fps)
+            self._fps_buttons[fps] = btn
+            fps_row.append(btn)
+        fps_block.append(fps_row)
+        perf_group.append(fps_block)
+
+        # Scaling segmented control
+        scale_block = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        scale_lbl = Gtk.Label(label="Scaling")
+        scale_lbl.add_css_class("settings-label")
+        scale_lbl.set_xalign(0)
+        scale_block.append(scale_lbl)
+
+        scale_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        scale_row.add_css_class("segmented-control")
+        first_scale: Gtk.ToggleButton | None = None
+        for mode, label in (
+            ("default", "Auto"),
+            ("fill", "Fill"),
+            ("fit", "Fit"),
+            ("stretch", "Stretch"),
+        ):
+            btn = Gtk.ToggleButton(label=label)
+            btn.add_css_class("segmented-btn")
+            btn.set_hexpand(True)
+            if first_scale is None:
+                first_scale = btn
+            else:
+                btn.set_group(first_scale)
+            btn.connect("toggled", self._on_scaling_toggled, mode)
+            self._scaling_buttons[mode] = btn  # type: ignore[index]
+            scale_row.append(btn)
+        scale_block.append(scale_row)
+        perf_group.append(scale_block)
+
+        fs_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        fs_lbl = Gtk.Label(label="Pause on fullscreen")
+        fs_lbl.add_css_class("settings-label")
+        fs_lbl.set_xalign(0)
+        fs_lbl.set_hexpand(True)
+        self._fullscreen_pause_switch = Gtk.Switch()
+        self._fullscreen_pause_switch.set_valign(Gtk.Align.CENTER)
+        self._fullscreen_pause_switch.connect("notify::active", self._on_fullscreen_pause_toggled)
+        fs_row.append(fs_lbl)
+        fs_row.append(self._fullscreen_pause_switch)
+        perf_group.append(fs_row)
+
+        root.append(perf_group)
+
+        # Group 3: Session (Autostart & last-state restoration)
+        session_group = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        session_group.add_css_class("inspector-group")
+
+        session_heading = Gtk.Label(label="Session")
+        session_heading.add_css_class("inspector-section-title")
+        session_heading.set_xalign(0)
+        session_group.append(session_heading)
+
+        autostart_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        autostart_lbl = Gtk.Label(label="Restore on login")
+        autostart_lbl.add_css_class("settings-label")
+        autostart_lbl.set_xalign(0)
+        autostart_lbl.set_hexpand(True)
+        self._autostart_switch = Gtk.Switch()
+        self._autostart_switch.set_valign(Gtk.Align.CENTER)
+        self._autostart_switch.set_tooltip_text("Restore active wallpapers automatically on desktop login")
+        self._autostart_switch.connect("notify::active", self._on_autostart_toggled)
+        autostart_row.append(autostart_lbl)
+        autostart_row.append(self._autostart_switch)
+        session_group.append(autostart_row)
+
+        root.append(session_group)
+
+        # Footer actions
+        actions_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self._inspector_stop_btn = Gtk.Button(label="Stop")
+        self._inspector_stop_btn.add_css_class("action-btn")
+        self._inspector_stop_btn.set_hexpand(True)
+        self._inspector_stop_btn.connect("clicked", self._on_stop_clicked)
+        self._inspector_stop_btn.set_visible(False)
+        actions_row.append(self._inspector_stop_btn)
+
+        self._reset_override_btn = Gtk.Button(label="Reset")
+        self._reset_override_btn.add_css_class("action-btn")
+        self._reset_override_btn.add_css_class("flat")
+        self._reset_override_btn.set_tooltip_text("Reset this wallpaper to default settings")
+        self._reset_override_btn.connect("clicked", self._on_reset_wallpaper_settings)
+        self._reset_override_btn.set_visible(False)
+        actions_row.append(self._reset_override_btn)
+
+        root.append(actions_row)
+
+        scrolled.set_child(root)
+        return scrolled
 
     def _setup_shortcuts(self) -> None:
         action = Gio.SimpleAction.new("focus-search", None)
@@ -202,35 +477,129 @@ class MainWindow(Adw.ApplicationWindow):
             app.set_accels_for_action("win.focus-search", ["<Control>f"])
 
     def _on_focus_search(self, *_args: object) -> None:
-        self._search_bar.set_search_mode(True)
         self._search_entry.grab_focus()
+
+    def _rebuild_monitor_selector(self) -> None:
+        while (child := self._monitor_box.get_first_child()) is not None:
+            self._monitor_box.remove(child)
+        self._monitor_buttons.clear()
+        self._monitor_dots.clear()
+
+        monitors = self._monitors or [Monitor(name=self._selected_monitor, is_primary=True)]
+        names = [m.name for m in monitors]
+        if self._selected_monitor not in names:
+            self._selected_monitor = self._default_monitor_name()
+
+        first_btn: Gtk.ToggleButton | None = None
+        for mon in monitors:
+            btn = Gtk.ToggleButton()
+            btn.add_css_class("segmented-btn")
+            if mon.description:
+                btn.set_tooltip_text(f"{mon.name} — {mon.description}")
+            else:
+                btn.set_tooltip_text(f"Target display {mon.name}")
+
+            box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            dot = Gtk.Box()
+            dot.add_css_class("live-dot")
+            dot.set_valign(Gtk.Align.CENTER)
+            dot.set_visible(False)
+            box.append(dot)
+
+            icon = Gtk.Image.new_from_icon_name("video-display-symbolic")
+            icon.set_pixel_size(14)
+            icon.set_opacity(0.70)
+            box.append(icon)
+
+            lbl = Gtk.Label(label=mon.name)
+            box.append(lbl)
+            btn.set_child(box)
+
+            if first_btn is None:
+                first_btn = btn
+            else:
+                btn.set_group(first_btn)
+
+            if mon.name == self._selected_monitor:
+                btn.set_active(True)
+
+            btn.connect("toggled", self._on_monitor_toggled, mon.name)
+            self._monitor_buttons[mon.name] = btn
+            self._monitor_dots[mon.name] = dot
+            self._monitor_box.append(btn)
+
+        self._rebuild_audio_source_selector(monitors)
+
+    def _rebuild_audio_source_selector(self, monitors: list[Monitor]) -> None:
+        while (child := self._audio_source_box.get_first_child()) is not None:
+            self._audio_source_box.remove(child)
+        self._audio_source_buttons.clear()
+
+        names = [m.name for m in monitors]
+        if self._config.audio_monitor and self._config.audio_monitor not in names:
+            self._config.audio_monitor = ""
+
+        icon = Gtk.Image.new_from_icon_name("audio-volume-high-symbolic")
+        icon.set_pixel_size(14)
+        icon.set_opacity(0.65)
+        icon.set_margin_start(6)
+        icon.set_margin_end(4)
+        self._audio_source_icon = icon
+        self._audio_source_box.append(icon)
+
+        options: list[tuple[str, str]] = [("", "Off")] + [(m.name, m.name) for m in monitors]
+        first_btn: Gtk.ToggleButton | None = None
+        for key, label in options:
+            btn = Gtk.ToggleButton(label=label)
+            btn.add_css_class("segmented-btn")
+            if key == "":
+                btn.set_tooltip_text("Mute audio on all displays")
+            else:
+                btn.set_tooltip_text(f"Play audio only from {key}")
+            if first_btn is None:
+                first_btn = btn
+            else:
+                btn.set_group(first_btn)
+            if key == self._config.audio_monitor:
+                btn.set_active(True)
+            btn.connect("toggled", self._on_audio_source_toggled, key)
+            self._audio_source_buttons[key] = btn
+            self._audio_source_box.append(btn)
 
     def _refresh_wallpapers(self, show_toast: bool = False) -> None:
         self._monitors = detect_monitors()
+        self._rebuild_monitor_selector()
+
         self._wallpapers = scan_wallpapers(self._config.custom_workshop_dirs)
+        self._wallpapers_by_id = {wp.id: wp for wp in self._wallpapers}
+        self._engine_running = self._engine.is_running()
         self._engine_banner.set_revealed(self._engine.binary is None)
+
         self._update_filter_counts()
         self._rebuild_gallery()
-        self._update_subtitle()
-        self._update_stop_button()
+        self._sync_active_indicators()
+
+        if self._active_wallpaper_for(self._selected_monitor):
+            self._split_view.set_show_sidebar(True)
 
         if show_toast:
-            self._show_toast(f"Found {len(self._wallpapers)} wallpapers")
-
-    def _update_subtitle(self) -> None:
-        count = len(self._wallpapers)
-        mon_text = self._target_monitor
-        self._window_title.set_subtitle(f"{count} wallpapers · Display: {mon_text}")
+            self._show_toast(f"{len(self._wallpapers)} wallpapers indexed")
 
     def _update_filter_counts(self) -> None:
-        counts = {"all": len(self._wallpapers), "scene": 0, "video": 0, "web": 0}
+        counts = {"all": len(self._wallpapers), "scene": 0, "video": 0, "web": 0, "other": 0}
         for wp in self._wallpapers:
-            if wp.wallpaper_type in counts:
+            if wp.wallpaper_type in ("scene", "video", "web"):
                 counts[wp.wallpaper_type] += 1
+            else:
+                counts["other"] += 1
 
-        labels = {"all": "All", "scene": "Scene", "video": "Video", "web": "Web"}
-        for key, btn in self._filter_buttons.items():
-            btn.set_label(f"{labels[key]} ({counts[key]})")
+        for key, count_lbl in self._filter_count_labels.items():
+            count_lbl.set_label(str(counts[key]))
+
+        self._filter_buttons["other"].set_visible(counts["other"] > 0)
+        if self._active_filter == "other" and counts["other"] == 0:
+            self._filter_buttons["all"].set_active(True)
+            self._active_filter = "all"
 
     def _rebuild_gallery(self) -> None:
         while (child := self._flowbox.get_first_child()) is not None:
@@ -241,54 +610,449 @@ class MainWindow(Adw.ApplicationWindow):
             self._stack.set_visible_child_name("empty")
             return
 
-        active_id = self._config.active_wallpapers.get(self._target_monitor)
-        shown = 0
-
+        active_id = self._active_wallpaper_for(self._selected_monitor)
         for wp in self._wallpapers:
-            if self._active_filter != "all" and wp.wallpaper_type != self._active_filter:
-                continue
-            if not wp.matches_query(self._search_query):
-                continue
-
             card = WallpaperCard(wp, is_active=(wp.id == active_id))
             self._cards_by_id[wp.id] = card
             self._flowbox.append(card)
-            shown += 1
 
-        if shown == 0:
-            self._stack.set_visible_child_name("no_results")
+        self._apply_filters()
+
+    def _matches_active_filter(self, wp: Wallpaper) -> bool:
+        if self._active_filter == "all":
+            type_ok = True
+        elif self._active_filter == "other":
+            type_ok = wp.wallpaper_type not in ("scene", "video", "web")
         else:
-            self._stack.set_visible_child_name("gallery")
+            type_ok = wp.wallpaper_type == self._active_filter
+        return type_ok and wp.matches_query(self._search_query)
+
+    def _filter_flowbox_child(self, child: Gtk.FlowBoxChild) -> bool:
+        card = child.get_child()
+        if not isinstance(card, WallpaperCard):
+            return False
+        return self._matches_active_filter(card.wallpaper)
+
+    def _apply_filters(self) -> None:
+        if not self._wallpapers:
+            self._stack.set_visible_child_name("empty")
+            return
+
+        self._flowbox.invalidate_filter()
+        has_matches = any(self._matches_active_filter(wp) for wp in self._wallpapers)
+        self._stack.set_visible_child_name("gallery" if has_matches else "no_results")
+
+    def _active_wallpaper_for(self, monitor: str) -> str | None:
+        if not self._engine_running:
+            return None
+        return self._config.active_wallpapers.get(monitor)
+
+    def _running_assignments(self) -> dict[str, Wallpaper]:
+        if not self._engine_running:
+            return {}
+        result: dict[str, Wallpaper] = {}
+        for mon, wid in self._config.active_wallpapers.items():
+            wp = self._wallpapers_by_id.get(wid)
+            if wp is not None:
+                result[mon] = wp
+        return result
+
+    def _sync_active_indicators(self) -> None:
+        active_id = self._active_wallpaper_for(self._selected_monitor)
+        for wid, card in self._cards_by_id.items():
+            card.set_active(wid == active_id)
+
+        running_monitors: set[str] = set()
+        if self._engine_running:
+            for mon, wid in self._config.active_wallpapers.items():
+                if wid in self._wallpapers_by_id:
+                    running_monitors.add(mon)
+
+        for mon, dot in self._monitor_dots.items():
+            dot.set_visible(mon in running_monitors)
+
+        selected_has_wp = self._selected_monitor in running_monitors
+        self._stop_button.set_sensitive(self._engine_running)
+        if selected_has_wp:
+            self._stop_button.set_tooltip_text(f"Stop wallpaper on {self._selected_monitor}")
+            self._inspector_stop_btn.set_label(f"Stop on {self._selected_monitor}")
+            self._inspector_stop_btn.set_visible(True)
+        else:
+            self._stop_button.set_tooltip_text("Stop active wallpaper")
+            self._inspector_stop_btn.set_visible(False)
+
+        self._stop_all_button.set_visible(len(running_monitors) > 1)
+
+        if running_monitors:
+            n = len(running_monitors)
+            suffix = "display active" if n == 1 else "displays active"
+            self._status_summary.set_label(f"{n} {suffix}")
+        else:
+            self._status_summary.set_label(f"{len(self._wallpapers)} wallpapers")
+
+        self._sync_settings_ui()
+
+    def _current_settings(self) -> WallpaperSettings:
+        active_id = self._active_wallpaper_for(self._selected_monitor)
+        return self._config.effective_settings(active_id)
+
+    def _target_settings_object(self) -> WallpaperSettings:
+        """Auto-save settings per wallpaper when a wallpaper is active on the selected display."""
+        active_id = self._active_wallpaper_for(self._selected_monitor)
+        if active_id:
+            if active_id not in self._config.wallpaper_settings:
+                self._config.wallpaper_settings[active_id] = replace(self._config.default_settings)
+            return self._config.wallpaper_settings[active_id]
+        return self._config.default_settings
+
+    def _update_inspector_preview(self, wp: Wallpaper | None) -> None:
+        wp_id = wp.id if wp else None
+        if wp_id == self._inspector_wp_id:
+            return
+        self._inspector_wp_id = wp_id
+
+        if wp is None or wp.preview_path is None:
+            self._inspector_preview_overlay.set_visible(False)
+            self._inspector_picture.set_paintable(None)
+            return
+
+        self._inspector_preview_overlay.set_visible(True)
+        preview_path = wp.preview_path
+
+        def _load() -> None:
+            try:
+                pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(preview_path), 504, 284, True)
+                if pixbuf is not None:
+                    GLib.idle_add(self._apply_inspector_pixbuf, wp_id, pixbuf)
+            except Exception:
+                return
+
+        threading.Thread(target=_load, daemon=True).start()
+
+    def _apply_inspector_pixbuf(self, wp_id: str | None, pixbuf: GdkPixbuf.Pixbuf) -> bool:
+        if self._inspector_wp_id == wp_id:
+            self._inspector_picture.set_paintable(Gdk.Texture.new_for_pixbuf(pixbuf))
+        return False
+
+    def _update_inspector_tags(self, wp: Wallpaper | None) -> None:
+        while (child := self._inspector_tags_box.get_first_child()) is not None:
+            self._inspector_tags_box.remove(child)
+        if wp is None or not wp.tags:
+            self._inspector_tags_box.set_visible(False)
+            return
+        for tag in wp.tags[:3]:
+            lbl = Gtk.Label(label=tag)
+            lbl.add_css_class("inspector-tag")
+            self._inspector_tags_box.append(lbl)
+        self._inspector_tags_box.set_visible(True)
+
+    def _sync_settings_ui(self) -> None:
+        self._syncing_settings_ui = True
+        try:
+            active_id = self._active_wallpaper_for(self._selected_monitor)
+            active_wp = self._wallpapers_by_id.get(active_id) if active_id else None
+            has_override = bool(active_id and active_id in self._config.wallpaper_settings)
+
+            self._update_inspector_preview(active_wp)
+            self._update_inspector_tags(active_wp)
+            self._reset_override_btn.set_visible(has_override)
+
+            if active_wp is not None:
+                self._inspector_title.set_label(active_wp.title)
+                self._inspector_meta.set_label(f"{active_wp.display_type} · {active_wp.id}")
+                self._inspector_status_label.set_label(f"Active on {self._selected_monitor}")
+                self._inspector_status_chip.set_visible(True)
+            else:
+                self._inspector_title.set_label("Default settings")
+                self._inspector_meta.set_label(f"Display {self._selected_monitor}")
+                self._inspector_status_chip.set_visible(False)
+
+            cfg = self._current_settings()
+            is_audio_owner = bool(self._config.audio_monitor) and (
+                self._config.audio_monitor == self._selected_monitor
+            )
+            effective_silent = cfg.silent or not is_audio_owner
+            self._mute_button.set_active(not bool(self._config.audio_monitor) or effective_silent)
+            self._update_mute_button_ui()
+
+            audio_btn = self._audio_source_buttons.get(self._config.audio_monitor)
+            if audio_btn is not None:
+                audio_btn.set_active(True)
+            if hasattr(self, "_audio_source_icon"):
+                self._audio_source_icon.set_from_icon_name(
+                    "audio-volume-high-symbolic"
+                    if self._config.audio_monitor
+                    else "audio-volume-muted-symbolic"
+                )
+
+            self._volume_scale.set_value(0 if cfg.silent else cfg.volume)
+            self._volume_value_label.set_label("Muted" if cfg.silent else f"{cfg.volume}%")
+
+            for fps, btn in self._fps_buttons.items():
+                if fps == cfg.fps:
+                    btn.set_active(True)
+                    break
+
+            scale_btn = self._scaling_buttons.get(cfg.scaling)
+            if scale_btn is not None:
+                scale_btn.set_active(True)
+
+            self._fullscreen_pause_switch.set_active(not cfg.no_fullscreen_pause)
+            self._automute_switch.set_active(not cfg.no_automute)
+            self._autostart_switch.set_active(is_autostart_enabled())
+        finally:
+            self._syncing_settings_ui = False
+
+    def _settings_map_for(self, assignments: dict[str, Wallpaper]) -> dict[str, WallpaperSettings]:
+        return {
+            mon: replace(self._config.effective_settings(wp.id))
+            for mon, wp in assignments.items()
+        }
+
+    def _apply_async(
+        self,
+        assignments: dict[str, Wallpaper],
+        settings: WallpaperSettings,
+        toast_on_success: str | None = None,
+        *,
+        only_monitor: str | None = None,
+    ) -> None:
+        self._apply_seq += 1
+        seq = self._apply_seq
+        settings_copy = replace(settings)
+        assignments_copy = dict(assignments)
+        settings_by_mon = self._settings_map_for(assignments_copy)
+        audio_mon = self._config.audio_monitor
+
+        def worker() -> None:
+            try:
+                if only_monitor and only_monitor in assignments_copy:
+                    allow_audio = bool(audio_mon) and audio_mon == only_monitor
+                    self._engine.apply_monitor(
+                        only_monitor,
+                        assignments_copy[only_monitor],
+                        settings_by_mon[only_monitor],
+                        allow_audio=allow_audio,
+                    )
+                else:
+                    self._engine.apply_all(
+                        assignments_copy,
+                        settings_copy,
+                        settings_by_monitor=settings_by_mon,
+                        audio_monitor=audio_mon,
+                    )
+            except FileNotFoundError:
+                GLib.idle_add(self._on_apply_missing_binary, seq)
+                return
+            except Exception as exc:
+                GLib.idle_add(self._on_apply_error, seq, str(exc))
+                return
+            GLib.idle_add(self._on_apply_done, seq, toast_on_success)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_apply_missing_binary(self, seq: int) -> bool:
+        if seq == self._apply_seq:
+            self._engine_banner.set_revealed(True)
+            self._show_toast("linux-wallpaperengine not found")
+        return False
+
+    def _on_apply_error(self, seq: int, message: str) -> bool:
+        if seq == self._apply_seq:
+            self._show_toast(f"Failed to start wallpaper: {message}")
+        return False
+
+    def _on_apply_done(self, seq: int, toast: str | None) -> bool:
+        if seq == self._apply_seq and toast:
+            self._show_toast(toast)
+        return False
+
+    def _reapply_running_with_current_settings(self, *, only_selected: bool = True) -> None:
+        assignments = self._running_assignments()
+        if not assignments:
+            return
+        mon = self._selected_monitor if (only_selected and self._selected_monitor in assignments) else None
+        self._apply_async(assignments, self._current_settings(), only_monitor=mon)
+
+    def _on_audio_source_toggled(self, button: Gtk.ToggleButton, monitor_key: str) -> None:
+        if self._syncing_settings_ui or not button.get_active():
+            return
+        self._config.audio_monitor = monitor_key
+        if monitor_key:
+            # Ensure the chosen audio monitor's wallpaper is unmuted
+            wid = self._active_wallpaper_for(monitor_key)
+            if wid:
+                if wid not in self._config.wallpaper_settings:
+                    self._config.wallpaper_settings[wid] = replace(self._config.default_settings)
+                self._config.wallpaper_settings[wid].silent = False
+                if self._config.wallpaper_settings[wid].volume <= 0:
+                    self._config.wallpaper_settings[wid].volume = 50
+            else:
+                self._config.default_settings.silent = False
+        save_config(self._config)
+        self._sync_settings_ui()
+
+        assignments = self._running_assignments()
+        if assignments:
+            self._apply_async(
+                assignments,
+                self._current_settings(),
+                toast_on_success=(f"Audio source: {monitor_key}" if monitor_key else "Audio muted"),
+            )
+
+    def _on_reset_wallpaper_settings(self, *_args: object) -> None:
+        active_id = self._active_wallpaper_for(self._selected_monitor)
+        if not active_id:
+            return
+        self._config.wallpaper_settings.pop(active_id, None)
+        save_config(self._config)
+        self._sync_settings_ui()
+        self._reapply_running_with_current_settings()
+        self._show_toast("Reset to default settings")
+
+    def _on_volume_changed(self, scale: Gtk.Scale) -> None:
+        if self._syncing_settings_ui:
+            return
+        val = int(round(scale.get_value()))
+        target = self._target_settings_object()
+        switched_audio_owner = False
+        if val <= 0:
+            target.silent = True
+            if self._config.audio_monitor == self._selected_monitor:
+                self._config.audio_monitor = ""
+                switched_audio_owner = True
+            self._volume_value_label.set_label("Muted")
+        else:
+            target.silent = False
+            target.volume = val
+            if self._config.audio_monitor != self._selected_monitor:
+                self._config.audio_monitor = self._selected_monitor
+                switched_audio_owner = True
+            self._volume_value_label.set_label(f"{val}%")
+
+        self._syncing_settings_ui = True
+        self._mute_button.set_active(not bool(self._config.audio_monitor) or target.silent)
+        self._update_mute_button_ui()
+        audio_btn = self._audio_source_buttons.get(self._config.audio_monitor)
+        if audio_btn is not None:
+            audio_btn.set_active(True)
+        self._reset_override_btn.set_visible(
+            bool(self._active_wallpaper_for(self._selected_monitor))
+        )
+        self._syncing_settings_ui = False
+
+        save_config(self._config)
+
+        if not switched_audio_owner and self._engine_running and self._engine.set_live_audio(target.silent, target.volume):
+            if self._volume_debounce_id:
+                GLib.source_remove(self._volume_debounce_id)
+                self._volume_debounce_id = 0
+            return
+
+        if self._volume_debounce_id:
+            GLib.source_remove(self._volume_debounce_id)
+        self._volume_debounce_id = GLib.timeout_add(
+            240, self._flush_volume_change, not switched_audio_owner
+        )
+
+    def _flush_volume_change(self, only_selected: bool = True) -> bool:
+        self._volume_debounce_id = 0
+        self._reapply_running_with_current_settings(only_selected=only_selected)
+        return False
+
+    def _on_fps_toggled(self, button: Gtk.ToggleButton, fps: int) -> None:
+        if self._syncing_settings_ui or not button.get_active():
+            return
+        target = self._target_settings_object()
+        target.fps = fps
+        save_config(self._config)
+        self._sync_settings_ui()
+        self._reapply_running_with_current_settings()
+
+    def _on_scaling_toggled(self, button: Gtk.ToggleButton, mode: ScalingMode) -> None:
+        if self._syncing_settings_ui or not button.get_active():
+            return
+        target = self._target_settings_object()
+        target.scaling = mode
+        save_config(self._config)
+        self._sync_settings_ui()
+        self._reapply_running_with_current_settings()
+
+    def _on_fullscreen_pause_toggled(self, switch: Gtk.Switch, _pspec: object) -> None:
+        if self._syncing_settings_ui:
+            return
+        target = self._target_settings_object()
+        target.no_fullscreen_pause = not switch.get_active()
+        save_config(self._config)
+        self._sync_settings_ui()
+        self._reapply_running_with_current_settings()
+
+    def _on_automute_toggled(self, switch: Gtk.Switch, _pspec: object) -> None:
+        if self._syncing_settings_ui:
+            return
+        target = self._target_settings_object()
+        target.no_automute = not switch.get_active()
+        save_config(self._config)
+        self._sync_settings_ui()
+        self._reapply_running_with_current_settings()
+
+    def _on_autostart_toggled(self, switch: Gtk.Switch, _pspec: object) -> None:
+        if self._syncing_settings_ui:
+            return
+        enabled = set_autostart(switch.get_active())
+        self._config.autostart_enabled = enabled
+        save_config(self._config)
+        self._show_toast("Autostart enabled" if enabled else "Autostart disabled")
+
+    def _on_monitor_toggled(self, button: Gtk.ToggleButton, monitor_name: str) -> None:
+        if not button.get_active():
+            return
+        self._selected_monitor = monitor_name
+        self._sync_active_indicators()
 
     def _on_filter_toggled(self, button: Gtk.ToggleButton, key: str) -> None:
         if not button.get_active():
             return
         self._active_filter = key
-        self._rebuild_gallery()
+        self._apply_filters()
 
     def _on_search_changed(self, entry: Gtk.SearchEntry) -> None:
         self._search_query = entry.get_text()
-        self._rebuild_gallery()
+        self._apply_filters()
 
     def _on_reset_filters(self, *_args: object) -> None:
         self._search_entry.set_text("")
         self._search_query = ""
         self._filter_buttons["all"].set_active(True)
         self._active_filter = "all"
-        self._rebuild_gallery()
+        self._apply_filters()
 
     def _on_mute_toggled(self, button: Gtk.ToggleButton) -> None:
-        self._config.default_settings.silent = button.get_active()
+        if self._syncing_settings_ui:
+            return
+        muted = button.get_active()
+        if muted:
+            self._config.audio_monitor = ""
+        else:
+            self._config.audio_monitor = self._selected_monitor
+            target = self._target_settings_object()
+            target.silent = False
+            if target.volume <= 0:
+                target.volume = 50
         save_config(self._config)
-        self._update_mute_button_ui()
+        self._sync_settings_ui()
+
+        assignments = self._running_assignments()
+        if assignments:
+            self._apply_async(assignments, self._current_settings())
 
     def _update_mute_button_ui(self) -> None:
         if self._mute_button.get_active():
             self._mute_button.set_icon_name("audio-volume-muted-symbolic")
-            self._mute_button.set_tooltip_text("Audio muted (click to enable sound)")
+            self._mute_button.set_tooltip_text("Audio muted")
         else:
             self._mute_button.set_icon_name("audio-volume-high-symbolic")
-            self._mute_button.set_tooltip_text("Audio enabled (click to mute)")
+            self._mute_button.set_tooltip_text("Audio enabled")
 
     def _on_wallpaper_activated(self, _flowbox: Gtk.FlowBox, child: Gtk.FlowBoxChild) -> None:
         card = child.get_child()
@@ -296,40 +1060,65 @@ class MainWindow(Adw.ApplicationWindow):
             return
 
         wp = card.wallpaper
-        monitor = self._target_monitor
-        try:
-            self._engine.apply(wp, monitor, self._config.default_settings)
-        except FileNotFoundError:
-            self._engine_banner.set_revealed(True)
-            self._show_toast("linux-wallpaperengine not found")
-            return
-        except Exception as exc:
-            self._show_toast(f"Failed to start wallpaper: {exc}")
-            return
+        monitor = self._selected_monitor
 
-        self._config.active_wallpapers[monitor] = wp.id
+        assignments = self._running_assignments()
+        assignments[monitor] = wp
+        settings = self._config.effective_settings(wp.id)
+
+        self._engine_running = True
+        self._config.active_wallpapers = {m: w.id for m, w in assignments.items()}
+        # If no audio monitor is chosen yet and this wallpaper has audio enabled, assign it here
+        if not self._config.audio_monitor and not settings.silent:
+            self._config.audio_monitor = monitor
         save_config(self._config)
+        self._sync_active_indicators()
+        self._split_view.set_show_sidebar(True)
 
-        for wid, c in self._cards_by_id.items():
-            c.set_active(wid == wp.id)
-
-        self._update_stop_button(running=True)
-        self._show_toast(f"Applied “{wp.title}” on {monitor}")
+        self._apply_async(
+            assignments,
+            settings,
+            toast_on_success=f"Applied {wp.title} to {monitor}",
+            only_monitor=monitor,
+        )
 
     def _on_stop_clicked(self, *_args: object) -> None:
+        monitor = self._selected_monitor
+        assignments = self._running_assignments()
+
+        if monitor in assignments:
+            assignments.pop(monitor)
+        else:
+            assignments.clear()
+
+        if assignments:
+            self._engine.stop_monitor(monitor)
+            if self._config.audio_monitor == monitor:
+                self._config.audio_monitor = ""
+            self._engine_running = True
+            self._config.active_wallpapers = {m: w.id for m, w in assignments.items()}
+            save_config(self._config)
+            self._sync_active_indicators()
+            self._show_toast(f"Stopped {monitor}")
+            return
+
         self._engine.stop()
-        self._config.active_wallpapers.pop(self._target_monitor, None)
+        self._engine_running = False
+        self._config.active_wallpapers.clear()
         save_config(self._config)
-        for card in self._cards_by_id.values():
-            card.set_active(False)
-        self._update_stop_button(running=False)
+        self._sync_active_indicators()
         self._show_toast("Wallpaper stopped")
 
-    def _update_stop_button(self, running: bool | None = None) -> None:
-        is_running = self._engine.is_running() if running is None else running
-        self._stop_button.set_sensitive(is_running)
+    def _on_stop_all_clicked(self, *_args: object) -> None:
+        self._engine.stop()
+        self._engine_running = False
+        self._config.active_wallpapers.clear()
+        save_config(self._config)
+        self._sync_active_indicators()
+        self._show_toast("Stopped all displays")
 
     def _show_toast(self, message: str) -> None:
         toast = Adw.Toast.new(message)
+        toast.set_use_markup(False)
         toast.set_timeout(2)
         self._toast_overlay.add_toast(toast)

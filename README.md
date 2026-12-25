@@ -12,9 +12,9 @@ A modern **GTK4 / Libadwaita** desktop manager for [`linux-wallpaperengine`](htt
 ## Roadmap
 
 - [x] **Milestone 1:** Preview gallery, search, type filters, one-click apply/stop
-- [ ] **Milestone 2:** Multi-monitor selector (assign different wallpapers per display)
-- [ ] **Milestone 3:** Per-wallpaper settings (volume, FPS limit, fullscreen pause)
-- [ ] **Milestone 4:** Autostart management & last-state restoration
+- [x] **Milestone 2:** Multi-monitor selector (assign different wallpapers per display)
+- [x] **Milestone 3:** Per-wallpaper settings (volume, FPS limit, scaling, fullscreen pause, automute)
+- [x] **Milestone 4:** Autostart management & last-state restoration
 - [ ] **Milestone 5:** Built-in setup assistant for `linux-wallpaperengine` + Flatpak packaging
 
 ## Requirements

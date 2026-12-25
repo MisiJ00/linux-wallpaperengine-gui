@@ -3,19 +3,24 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from .models import Wallpaper, WallpaperType
 
 WORKSHOP_APP_ID = "431960"
 
-DEFAULT_STEAM_WORKSHOP_DIRS: tuple[Path, ...] = (
-    Path.home() / ".local/share/Steam/steamapps/workshop/content" / WORKSHOP_APP_ID,
-    Path.home() / ".steam/steam/steamapps/workshop/content" / WORKSHOP_APP_ID,
-    Path.home()
-    / ".var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/workshop/content"
-    / WORKSHOP_APP_ID,
+DEFAULT_STEAM_ROOTS: tuple[Path, ...] = (
+    Path.home() / ".local/share/Steam",
+    Path.home() / ".steam/steam",
+    Path.home() / ".var/app/com.valvesoftware.Steam/.local/share/Steam",
 )
+
+DEFAULT_STEAM_WORKSHOP_DIRS: tuple[Path, ...] = tuple(
+    root / "steamapps/workshop/content" / WORKSHOP_APP_ID for root in DEFAULT_STEAM_ROOTS
+)
+
+_VDF_PATH_RE = re.compile(r'"path"\s+"([^"]+)"')
 
 PREVIEW_CANDIDATES = (
     "preview.jpg",
@@ -84,12 +89,30 @@ def parse_wallpaper_folder(folder: Path) -> Wallpaper | None:
     )
 
 
+def _parse_libraryfolders_vdf(vdf_path: Path) -> list[Path]:
+    """Extract Steam library workshop content paths from a libraryfolders.vdf file."""
+    if not vdf_path.is_file():
+        return []
+    try:
+        content = vdf_path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return []
+
+    dirs: list[Path] = []
+    for match in _VDF_PATH_RE.finditer(content):
+        raw_path = match.group(1).replace("\\\\", "\\")
+        dirs.append(Path(raw_path) / "steamapps/workshop/content" / WORKSHOP_APP_ID)
+    return dirs
+
+
 def get_workshop_dirs(custom_dirs: list[str] | None = None) -> list[Path]:
     """Return deduplicated existing Steam Workshop directories."""
     seen: set[Path] = set()
     result: list[Path] = []
 
     candidates: list[Path] = list(DEFAULT_STEAM_WORKSHOP_DIRS)
+    for steam_root in DEFAULT_STEAM_ROOTS:
+        candidates.extend(_parse_libraryfolders_vdf(steam_root / "steamapps/libraryfolders.vdf"))
     if custom_dirs:
         candidates.extend(Path(d).expanduser() for d in custom_dirs if d)
 

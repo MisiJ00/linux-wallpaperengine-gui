@@ -6,8 +6,13 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from we_gui.scanner import parse_wallpaper_folder, scan_wallpapers
+from we_gui.scanner import (
+    _parse_libraryfolders_vdf,
+    parse_wallpaper_folder,
+    scan_wallpapers,
+)
 
 
 class ScannerTests(unittest.TestCase):
@@ -60,9 +65,26 @@ class ScannerTests(unittest.TestCase):
             # Invalid directory without project.json
             (root / "invalid").mkdir()
 
-            wallpapers = scan_wallpapers(custom_dirs=[str(root)])
-            matching = [w for w in wallpapers if w.id in ("111", "222")]
-            self.assertEqual([w.title for w in matching], ["Aurora", "Zebra"])
+            with (
+                patch("we_gui.scanner.DEFAULT_STEAM_WORKSHOP_DIRS", ()),
+                patch("we_gui.scanner.DEFAULT_STEAM_ROOTS", ()),
+            ):
+                wallpapers = scan_wallpapers(custom_dirs=[str(root)])
+
+            self.assertEqual([w.title for w in wallpapers], ["Aurora", "Zebra"])
+
+    def test_parse_libraryfolders_vdf(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            vdf = Path(tmp) / "libraryfolders.vdf"
+            vdf.write_text(
+                '"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"/mnt/games/SteamLibrary"\n\t}\n}\n',
+                encoding="utf-8",
+            )
+            dirs = _parse_libraryfolders_vdf(vdf)
+            self.assertEqual(
+                dirs,
+                [Path("/mnt/games/SteamLibrary/steamapps/workshop/content/431960")],
+            )
 
 
 if __name__ == "__main__":

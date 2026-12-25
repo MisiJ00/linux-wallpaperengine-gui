@@ -1,12 +1,77 @@
-/* Custom styling for Linux Wallpaper Engine GUI (GTK4 + Libadwaita) */
+/* Studio Operate-Mode Theme for Linux Wallpaper Engine GUI (GTK4 + Libadwaita) */
 
+/* Segmented control container (Linear / Adwaita style, nested radius: 8px outer / 6px inner) */
+.segmented-control {
+    background-color: alpha(@window_fg_color, 0.06);
+    border: 1px solid alpha(@window_fg_color, 0.08);
+    border-radius: 8px;
+    padding: 2px;
+}
+
+.segmented-btn {
+    border-radius: 6px;
+    padding: 4px 10px;
+    min-height: 24px;
+    font-size: 12px;
+    font-weight: 500;
+    background: transparent;
+    border: 1px solid transparent;
+    font-feature-settings: "tnum" 1;
+    transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+                border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+                color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.segmented-btn:hover {
+    background-color: alpha(@window_fg_color, 0.05);
+}
+
+.segmented-btn:checked {
+    background-color: @card_bg_color;
+    border-color: alpha(@window_fg_color, 0.10);
+    color: @window_fg_color;
+}
+
+.segmented-btn:focus-visible {
+    outline: 2px solid @accent_bg_color;
+    outline-offset: 2px;
+}
+
+/* Header inline search */
+.header-search {
+    min-width: 220px;
+    border-radius: 8px;
+}
+
+/* Sub-toolbar filter & status bar */
+.toolbar-strip {
+    padding: 8px 16px;
+    border-bottom: 1px solid @borders;
+    background-color: alpha(@window_fg_color, 0.015);
+}
+
+.filter-count {
+    font-size: 12px;
+    font-weight: 400;
+    opacity: 0.55;
+    font-feature-settings: "tnum" 1;
+}
+
+.status-summary {
+    font-size: 12px;
+    font-weight: 400;
+    opacity: 0.62;
+    font-feature-settings: "tnum" 1;
+}
+
+/* Compact gallery grid */
 .wallpaper-flowbox {
     padding: 16px;
 }
 
 .wallpaper-flowbox flowboxchild {
     padding: 0;
-    border-radius: 14px;
+    border-radius: 10px;
     background: transparent;
 }
 
@@ -14,87 +79,154 @@
     background: transparent;
 }
 
+.wallpaper-flowbox flowboxchild:focus-visible {
+    outline: 2px solid @accent_bg_color;
+    outline-offset: 2px;
+}
+
 .wallpaper-card {
     background-color: @card_bg_color;
-    border-radius: 14px;
-    border: 2px solid transparent;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
-    transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
-    overflow: hidden;
+    border-radius: 10px;
+    border: 1px solid alpha(@window_fg_color, 0.08);
+    transition: border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+                background-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .wallpaper-card:hover {
-    border-color: alpha(@accent_bg_color, 0.55);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+    border-color: alpha(@window_fg_color, 0.24);
 }
 
 .wallpaper-card.active {
     border-color: @accent_bg_color;
-    box-shadow: 0 0 0 1px @accent_bg_color, 0 4px 14px alpha(@accent_bg_color, 0.25);
+    box-shadow: 0 0 0 1px @accent_bg_color;
 }
 
 .preview-container {
-    background-color: alpha(@window_fg_color, 0.06);
-    border-top-left-radius: 12px;
-    border-top-right-radius: 12px;
-    overflow: hidden;
+    background-color: alpha(@window_fg_color, 0.05);
+    border-top-left-radius: 9px;
+    border-top-right-radius: 9px;
 }
 
 .type-badge {
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.5px;
-    padding: 3px 8px;
-    border-radius: 999px;
-    margin: 8px;
-    color: #ffffff;
-    background-color: rgba(20, 20, 24, 0.78);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 2px 6px;
+    border-radius: 4px;
+    margin: 6px;
+    color: rgba(255, 255, 255, 0.90);
+    background-color: rgba(16, 16, 18, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.10);
 }
 
-.type-badge.scene {
-    background-color: rgba(98, 70, 234, 0.88);
+.active-chip {
+    padding: 2px 6px;
+    border-radius: 4px;
+    margin: 6px;
+    background-color: rgba(16, 16, 18, 0.82);
+    border: 1px solid rgba(255, 255, 255, 0.12);
 }
 
-.type-badge.video {
-    background-color: rgba(23, 137, 252, 0.88);
+.active-chip-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.96);
 }
 
-.type-badge.web {
-    background-color: rgba(16, 163, 127, 0.88);
-}
-
-.active-badge {
-    font-size: 10px;
-    font-weight: 700;
-    padding: 3px 8px;
-    border-radius: 999px;
-    margin: 8px;
-    color: @accent_fg_color;
+.live-dot {
+    min-width: 6px;
+    min-height: 6px;
+    border-radius: 3px;
     background-color: @accent_bg_color;
 }
 
 .card-meta {
-    padding: 10px 12px 12px 12px;
+    padding: 8px;
 }
 
 .card-title {
-    font-weight: 600;
+    font-weight: 500;
     font-size: 13px;
 }
 
 .card-subtitle {
-    font-size: 11px;
-    opacity: 0.6;
-}
-
-.filter-bar {
-    padding: 8px 16px;
-    border-bottom: 1px solid @borders;
-}
-
-.filter-pill {
-    border-radius: 999px;
-    padding: 4px 14px;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 400;
+    opacity: 0.60;
+    font-feature-settings: "tnum" 1;
+}
+
+/* Right Inspector Sidebar */
+.inspector-sidebar {
+    background-color: @sidebar_bg_color;
+    border-left: 1px solid @borders;
+}
+
+.inspector-content {
+    padding: 16px;
+}
+
+.inspector-preview {
+    background-color: alpha(@window_fg_color, 0.05);
+    border-radius: 8px;
+    border: 1px solid alpha(@window_fg_color, 0.08);
+}
+
+.inspector-title {
+    font-size: 15px;
+    font-weight: 500;
+}
+
+.inspector-meta {
+    font-size: 12px;
+    font-weight: 400;
+    opacity: 0.62;
+    font-feature-settings: "tnum" 1;
+}
+
+.inspector-tag {
+    font-size: 12px;
+    font-weight: 400;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background-color: alpha(@window_fg_color, 0.06);
+    border: 1px solid alpha(@window_fg_color, 0.06);
+    opacity: 0.80;
+}
+
+.inspector-group {
+    background-color: alpha(@window_fg_color, 0.03);
+    border: 1px solid alpha(@window_fg_color, 0.07);
+    border-radius: 10px;
+    padding: 12px;
+}
+
+.inspector-section-title {
+    font-size: 12px;
+    font-weight: 500;
+    opacity: 0.60;
+}
+
+.settings-label {
+    font-size: 13px;
+    font-weight: 400;
+}
+
+.settings-value {
+    font-size: 12px;
+    font-weight: 500;
+    opacity: 0.72;
+    font-feature-settings: "tnum" 1;
+}
+
+.settings-hint {
+    font-size: 12px;
+    font-weight: 400;
+    opacity: 0.55;
+}
+
+.action-btn {
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 13px;
+    font-weight: 500;
 }

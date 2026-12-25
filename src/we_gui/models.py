@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Literal
 
 WallpaperType = Literal["scene", "video", "web", "application", "unknown"]
+ScalingMode = Literal["default", "fill", "fit", "stretch"]
 
 
 @dataclass(frozen=True)
@@ -53,12 +54,14 @@ class Monitor:
 
 @dataclass
 class WallpaperSettings:
-    """Per-wallpaper or global playback settings (extensible for future milestones)."""
+    """Per-wallpaper or global playback settings."""
 
     silent: bool = True
     volume: int = 50
     fps: int = 30
     no_fullscreen_pause: bool = False
+    no_automute: bool = True
+    scaling: ScalingMode = "default"
 
 
 @dataclass
@@ -68,5 +71,12 @@ class AppConfig:
     binary_path: str = ""
     custom_workshop_dirs: list[str] = field(default_factory=list)
     active_wallpapers: dict[str, str] = field(default_factory=dict)  # monitor -> wallpaper_id
+    audio_monitor: str = ""  # monitor name allowed to play audio, or "" for muted/off
     default_settings: WallpaperSettings = field(default_factory=WallpaperSettings)
+    wallpaper_settings: dict[str, WallpaperSettings] = field(default_factory=dict)  # wallpaper_id -> overrides
     autostart_enabled: bool = False
+
+    def effective_settings(self, wallpaper_id: str | None = None) -> WallpaperSettings:
+        if wallpaper_id and wallpaper_id in self.wallpaper_settings:
+            return self.wallpaper_settings[wallpaper_id]
+        return self.default_settings
