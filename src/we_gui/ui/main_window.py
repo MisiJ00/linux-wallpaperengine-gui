@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from dataclasses import replace
 import random
@@ -39,6 +40,7 @@ from ..importer import (  # noqa: E402
 )
 from ..playlists import get_playlist, pick_next_wallpaper, toggle_wallpaper_in_playlist  # noqa: E402
 from ..profiles import get_profile, resolve_profile_assignments  # noqa: E402
+from ..remote import RemoteControlService  # noqa: E402
 from ..scanner import get_workshop_dirs, load_wallpaper_properties, scan_wallpapers  # noqa: E402
 from ..span import prepare_span_wallpapers  # noqa: E402
 from ..tray import StatusNotifierTray  # noqa: E402
@@ -104,6 +106,26 @@ class MainWindow(Adw.ApplicationWindow):
             self._on_auto_pause_reason_changed,
             self._on_auto_pause_apps_changed,
         )
+        self._remote = RemoteControlService(
+            {
+                "Next": self._remote_next,
+                "Random": self._remote_random,
+                "Pause": self._remote_pause,
+                "Resume": self._remote_resume,
+                "TogglePause": self._remote_toggle_pause,
+                "Mute": self._remote_mute,
+                "Unmute": self._remote_unmute,
+                "ToggleMute": self._remote_toggle_mute,
+                "Stop": self._remote_stop,
+                "ApplyWallpaper": self._remote_apply_wallpaper,
+                "ApplyProfile": self._remote_apply_profile,
+                "GetStatus": self._remote_get_status,
+                "ShowWindow": self._remote_show_window,
+                "Quit": self._remote_quit,
+            },
+            dbus_connection=application.get_dbus_connection(),
+        )
+        self._remote.start()
         self._fps_buttons: dict[int, Gtk.ToggleButton] = {}
         self._scaling_buttons: dict[ScalingMode, Gtk.ToggleButton] = {}
         self._clamp_buttons: dict[ClampMode, Gtk.ToggleButton] = {}
@@ -137,6 +159,7 @@ class MainWindow(Adw.ApplicationWindow):
 
     def _on_quit_app(self, *_args: object) -> None:
         self._quitting = True
+        self._remote.stop()
         self._auto_pause.stop()
         self._cancel_all_playlist_timers()
         self._watcher.stop()
@@ -2527,6 +2550,126 @@ class MainWindow(Adw.ApplicationWindow):
         save_config(self._config)
         self._sync_active_indicators()
         self._show_toast("Stopped all displays")
+
+    def _remote_next(self, monitor: str) -> tuple[bool, str]:
+        target = monitor or (
+            self._selected_monitor
+            if self._selected_monitor in self._config.active_playlists
+            else next(iter(self._config.active_playlists.keys()), self._selected_monitor)
+        )
+        if self._advance_playlist(target, show_toast=True):
+            return True, f"Advanced playlist on {target}"
+        return False, "No active playlist or wallpapers available"
+
+    def _remote_random(self, monitor: str) -> tuple[bool, str]:
+        target = monitor or self._selected_monitor
+        candidates = [wp for wp in self._wallpapers if self._matches_active_filter(wp)] or list(
+            self._wallpapers
+        )
+        if not candidates:
+            return False, "No wallpapers found"
+        cur = self._active_wallpaper_for(target)
+        if len(candidates) > 1 and cur:
+            candidates = [wp for wp in candidates if wp.id != cur]
+        wp = random.choice(candidates)
+        return self._remote_apply_wallpaper(wp.id, target)
+
+    def _remote_pause(self) -> tuple[bool, str]:
+        if not self._engine_running:
+            return False, "No running wallpaper"
+        self._pause_arbiter.set_reason("manual", True)
+        self._engine.pause_all()
+        self._sync_active_indicators()
+        return True, "Paused"
+
+    def _remote_resume(self) -> tuple[bool, str]:
+        if not self._engine_running:
+            return False, "No running wallpaper"
+        self._pause_arbiter.set_reason("manual", False)
+        if self._pause_arbiter.is_paused:
+            return True, f"Still paused by {self._pause_arbiter.summary_label()}"
+        self._engine.resume_all()
+        self._sync_active_indicators()
+        return True, "Resumed"
+
+    def _remote_toggle_pause(self) -> tuple[bool, str]:
+        if self._engine.is_paused():
+            return self._remote_resume()
+        return self._remote_pause()
+
+    def _remote_mute(self) -> tuple[bool, str]:
+        self._mute_button.set_active(True)
+        return True, "Muted"
+
+    def _remote_unmute(self) -> tuple[bool, str]:
+        self._mute_button.set_active(False)
+        return True, f"Unmuted {self._config.audio_monitor or self._selected_monitor}"
+
+    def _remote_toggle_mute(self) -> tuple[bool, str]:
+        self._on_shortcut_mute()
+        return True, "Muted" if not self._config.audio_monitor else f"Unmuted {self._config.audio_monitor}"
+
+    def _remote_stop(self, monitor: str) -> tuple[bool, str]:
+        if monitor and monitor in self._config.active_wallpapers:
+            prev = self._selected_monitor
+            self._selected_monitor = monitor
+            self._on_stop_clicked()
+            self._selected_monitor = prev
+            self._sync_active_indicators()
+            return True, f"Stopped {monitor}"
+        self._on_stop_all_clicked()
+        return True, "Stopped all displays"
+
+    def _remote_apply_wallpaper(self, wallpaper_id: str, monitor: str) -> tuple[bool, str]:
+        wp = self._wallpapers_by_id.get(wallpaper_id)
+        if wp is None:
+            return False, f"Wallpaper '{wallpaper_id}' not found"
+        target = monitor or self._selected_monitor
+        assignments = self._running_assignments()
+        assignments[target] = wp
+        settings = self._config.effective_settings(wp.id)
+        self._engine_running = True
+        self._config.span_mode = False
+        self._config.span_wallpaper_id = ""
+        self._config.active_wallpapers = {m: w.id for m, w in assignments.items()}
+        if not self._config.audio_monitor and not settings.silent:
+            self._config.audio_monitor = target
+        save_config(self._config)
+        self._sync_active_indicators()
+        self._apply_async(
+            assignments,
+            settings,
+            toast_on_success=f"Applied {wp.title} to {target}",
+            only_monitor=target,
+        )
+        return True, f"Applied {wp.title} to {target}"
+
+    def _remote_apply_profile(self, profile_name: str) -> tuple[bool, str]:
+        return self._apply_profile_by_name(profile_name, show_toast=True)
+
+    def _remote_get_status(self) -> str:
+        return json.dumps(
+            {
+                "running": self._engine_running,
+                "paused": self._engine.is_paused(),
+                "pause_reason": self._pause_arbiter.summary_label(),
+                "active_wallpapers": dict(self._config.active_wallpapers),
+                "audio_monitor": self._config.audio_monitor,
+                "active_playlists": dict(self._config.active_playlists),
+                "active_profile": self._config.active_profile,
+                "span_mode": self._config.span_mode,
+                "span_wallpaper_id": self._config.span_wallpaper_id,
+            }
+        )
+
+    def _remote_show_window(self) -> tuple[bool, str]:
+        self.present()
+        self._update_tray_state()
+        return True, "Window shown"
+
+    def _remote_quit(self) -> tuple[bool, str]:
+        GLib.idle_add(self._on_quit_app)
+        return True, "Quitting"
 
     def _show_toast(self, message: str) -> None:
         toast = Adw.Toast.new(message)

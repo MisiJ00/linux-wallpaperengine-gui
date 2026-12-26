@@ -73,9 +73,18 @@ def _run_gui(start_minimized: bool = False) -> int:
 
 
 def main() -> int:
-    if "--restore" in sys.argv[1:]:
+    args = sys.argv[1:]
+    if "--restore" in args:
         return _run_restore()
-    start_minimized = "--minimized" in sys.argv[1:]
+    from .remote import is_cli_command, run_cli_command
+
+    if is_cli_command(args):
+        rc, output = run_cli_command(args)
+        if output:
+            stream = sys.stdout if rc == 0 else sys.stderr
+            print(output, file=stream)
+        return rc
+    start_minimized = "--minimized" in args
     return _run_gui(start_minimized=start_minimized)
 
 
