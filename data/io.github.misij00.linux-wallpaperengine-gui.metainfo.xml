@@ -62,6 +62,11 @@
   </keywords>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.1" date="2026-12-26">
+      <description>
+        <p>Fixed missing Steam Workshop button icon, added GDK4 monitor detection fallback for Flatpak sandboxes, stabilized Flatpak bundled engine builds (GNOME 51, mpv, libplacebo, freeglut, CEF), refreshed screenshots, and updated installation documentation.</p>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-12-26">
       <description>
         <p>In-app Steam Workshop browser, display overview bar, auto-pause rules, multi-monitor profiles, local media importer, span mode, CLI/D-Bus remote control, atomic session restore, and polished studio UI.</p>

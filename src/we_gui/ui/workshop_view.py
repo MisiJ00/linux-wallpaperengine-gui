@@ -254,7 +254,7 @@ class WorkshopView(Gtk.Box):
         self._rating_dd.connect("notify::selected", self._on_rating_changed)
         bar.append(self._rating_dd)
 
-        open_steam_btn = Gtk.Button(icon_name="external-link-symbolic")
+        open_steam_btn = Gtk.Button(icon_name="web-browser-symbolic")
         open_steam_btn.add_css_class("flat")
         open_steam_btn.set_tooltip_text("Open Steam Workshop in Steam")
         open_steam_btn.connect("clicked", lambda *_: open_steam_workshop())

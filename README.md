@@ -2,6 +2,13 @@
 
 A native **GTK4 / Libadwaita** desktop manager for [`Almamu/linux-wallpaperengine`](https://github.com/Almamu/linux-wallpaperengine) on Linux (Wayland & X11).
 
+<p align="center">
+  <img src="data/screenshots/library.png" alt="Wallpaper library with multi-monitor overview bar and per-wallpaper settings inspector" width="100%">
+</p>
+<p align="center">
+  <img src="data/screenshots/workshop.png" alt="In-app Steam Workshop browser with category filters and instant preview" width="100%">
+</p>
+
 > **Transparent scope:** This project is a **graphical frontend and process manager** built around [`Almamu/linux-wallpaperengine`](https://github.com/Almamu/linux-wallpaperengine). It does not replace the C++ rendering engine or download paid Steam Workshop content on its own — it discovers your locally subscribed Steam Workshop wallpapers (App ID `431960`) and gives you a fast, native desktop interface to browse, configure, and run them across multiple displays.
 
 ---
@@ -27,6 +34,7 @@ A native **GTK4 / Libadwaita** desktop manager for [`Almamu/linux-wallpaperengin
 | **COSMIC (Wayland)** | `cosmic-randr list` (ANSI-safe, skips disabled outputs) | Tested & supported |
 | **wlroots Wayland** (Hyprland, Sway, Niri, River) | `wlr-randr` | Supported |
 | **X11** (GNOME X11, i3, XFCE, KDE X11, etc.) | `xrandr --query` | Supported |
+| **Flatpak Sandboxes** (Wayland & X11) | `Gdk.Display.get_monitors()` (GDK4 monitor fallback with connector & geometry) | Supported |
 | **Fallback (Any Linux)** | `/sys/class/drm/card*-*/status` | Supported |
 
 ### Backend (`Almamu/linux-wallpaperengine`)
@@ -56,7 +64,30 @@ A native **GTK4 / Libadwaita** desktop manager for [`Almamu/linux-wallpaperengin
 
 ---
 
-## Quick Start
+## Installation
+
+### Fedora (COPR)
+
+```bash
+sudo dnf copr enable misij00/linux-wallpaperengine-gui && sudo dnf install linux-wallpaperengine-gui
+```
+
+### Flatpak Bundle (GitHub Releases — includes bundled `linux-wallpaperengine`)
+
+Download `io.github.misij00.linux-wallpaperengine-gui.flatpak` from the [GitHub Releases](https://github.com/MisiJ00/linux-wallpaperengine-gui/releases) page (the bundle includes a prebuilt `linux-wallpaperengine` engine, so no separate C++ build is needed), then install:
+
+```bash
+flatpak install --user ./io.github.misij00.linux-wallpaperengine-gui.flatpak
+```
+
+### Arch Linux (AUR)
+
+Build and install from the included AUR package definition ([packaging/aur/PKGBUILD](packaging/aur/PKGBUILD), `linux-wallpaperengine-gui-git`):
+
+```bash
+cd packaging/aur
+makepkg -si
+```
 
 ### Run directly from the repository
 
@@ -89,7 +120,7 @@ Uninstall later:
 ./uninstall.sh
 ```
 
-### Flatpak, Fedora COPR & AUR Packaging
+### Packaging & Publishing Files
 
 - **Publishing checklist:** [packaging/PUBLISHING.md](packaging/PUBLISHING.md)
 - **Fedora COPR (RPM):** [packaging/rpm/linux-wallpaperengine-gui.spec](packaging/rpm/linux-wallpaperengine-gui.spec)

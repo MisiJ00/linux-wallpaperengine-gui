@@ -2,6 +2,17 @@
 
 All notable changes to **Linux Wallpaper Engine GUI** are documented in this file.
 
+## [0.4.1] — 2026-12-26
+
+### Added
+- **GDK4 monitor detection fallback:** Added `Gdk.Display.get_monitors()` fallback so multi-monitor detection and geometry work reliably inside Flatpak sandboxes without host `randr` binaries.
+- **Bundled Flatpak engine & Flathub readiness:** Standardized App-ID to `io.github.misij00.linux-wallpaperengine-gui`, updated Flatpak runtime to GNOME 51 with bundled `linux-wallpaperengine`, and added `flatpak-builder-lint` CI checks.
+- **Documentation & screenshots:** Embedded `data/screenshots/library.png` and `data/screenshots/workshop.png` in `README.md` and added installation instructions for Fedora COPR, Flatpak bundles, and Arch Linux (AUR).
+
+### Fixed
+- **Missing Steam Workshop button icon:** Replaced non-standard `external-link-symbolic` with `web-browser-symbolic` in `main_window.py` and `workshop_view.py` so the button renders cleanly across Adwaita and freedesktop icon themes.
+- **Flatpak dependency builds:** Resolved CMake 4 policy compatibility, GCC 15 C23 `freeglut` build, `libplacebo` Python 3.14 compatibility (`v7.360.1`), `mpv` Wayland/VA-API build (`v0.41.0`), and CEF wrapper `_FORTIFY_SOURCE` redefinition under `-Werror`.
+
 ## [0.4.0] — 2026-12-26
 
 ### Added

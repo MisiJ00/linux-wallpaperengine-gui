@@ -6,7 +6,7 @@ This document captures the architecture, hard-won technical invariants, UI desig
 
 ## 1. Project Overview
 
-- **App:** `linux-wallpaperengine-gui` (`v0.4.0`, `APP_ID = "io.github.misij00.linux-wallpaperengine-gui"`)
+- **App:** `linux-wallpaperengine-gui` (`v0.4.1`, `APP_ID = "io.github.misij00.linux-wallpaperengine-gui"`)
 - **Stack:** Python 3.10+, GTK4, Libadwaita (`Adw`), PipeWire/PulseAudio (`pactl`), XDG Autostart, Flatpak
 - **Backend:** Wraps [`Almamu/linux-wallpaperengine`](https://github.com/Almamu/linux-wallpaperengine) (local patched C++ build at `/home/mustafa/linux-wallpaperengine`, also fully compatible with unpatched upstream builds).
 

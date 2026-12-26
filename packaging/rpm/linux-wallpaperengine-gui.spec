@@ -1,5 +1,5 @@
 Name:           linux-wallpaperengine-gui
-Version:        0.4.0
+Version:        0.4.1
 Release:        1%{?dist}
 Summary:        Native GTK4/Libadwaita GUI manager for linux-wallpaperengine
 License:        MIT
@@ -75,5 +75,10 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/src python3 -m unittest discover -s t
 %{_datadir}/metainfo/io.github.misij00.linux-wallpaperengine-gui.metainfo.xml
 
 %changelog
+* Sat Dec 26 2026 Mustafa <noreply@github.com> - 0.4.1-1
+- Fix missing Steam Workshop icon (use web-browser-symbolic)
+- Add GDK4 monitor fallback for Flatpak sandboxes and bundled engine Flatpak build fixes
+- Refresh screenshots and update README installation docs
+
 * Sat Dec 26 2026 Mustafa <noreply@github.com> - 0.4.0-1
 - Initial Fedora COPR RPM package for v0.4.0

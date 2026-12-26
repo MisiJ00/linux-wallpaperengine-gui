@@ -629,7 +629,7 @@ class MainWindow(Adw.ApplicationWindow):
         open_folder_btn.connect("clicked", self._on_open_wallpaper_folder)
         self._inspector_utility_bar.append(open_folder_btn)
 
-        self._open_workshop_btn = Gtk.Button(icon_name="external-link-symbolic")
+        self._open_workshop_btn = Gtk.Button(icon_name="web-browser-symbolic")
         self._open_workshop_btn.add_css_class("flat")
         self._open_workshop_btn.set_hexpand(True)
         self._open_workshop_btn.set_tooltip_text("Open in Steam Workshop")
