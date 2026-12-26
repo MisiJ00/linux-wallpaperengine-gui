@@ -1,6 +1,6 @@
 # Publishing Guide — Software Stores
 
-All packaging metadata uses the Flathub-verifiable App-ID: **`io.github.MisiJ00.WallpaperEngineGui`**.
+All packaging metadata uses the Flathub-verifiable App-ID: **`io.github.misij00.linux-wallpaperengine-gui`**.
 
 ## 1. Push & Tag a Release on GitHub
 
@@ -29,7 +29,7 @@ GitHub Actions (`.github/workflows/ci-and-release.yml`) automatically runs the t
 
 ## 3. Flathub (GNOME Software, COSMIC Store, KDE Discover, Mint, Bazzite)
 
-The Flatpak manifest (`packaging/flatpak/io.github.MisiJ00.WallpaperEngineGui.yml`) targets **`org.gnome.Platform//50`**, bundles **`Almamu/linux-wallpaperengine`** (with prebuilt CEF for `x86_64` and `aarch64`, built 100% offline), and `data/io.github.MisiJ00.WallpaperEngineGui.metainfo.xml` already references the screenshots in `data/screenshots/`.
+The Flatpak manifest (`packaging/flatpak/io.github.misij00.linux-wallpaperengine-gui.yml`) targets **`org.gnome.Platform//51`**, bundles **`Almamu/linux-wallpaperengine`** (with prebuilt CEF for `x86_64` and `aarch64`, built 100% offline), and `data/io.github.misij00.linux-wallpaperengine-gui.metainfo.xml` already references the screenshots in `data/screenshots/`.
 
 Before opening the PR against `flathub/flathub` (`new-pr` branch):
 
@@ -37,9 +37,9 @@ Before opening the PR against `flathub/flathub` (`new-pr` branch):
 2. In your Flathub submission copy of the manifest, switch `linux-wallpaperengine-gui`'s `sources:` from `type: dir` (`path: ../..`) to `type: git` with the release `tag` and `commit` hash.
 3. Run the official Flathub linter locally (if `org.flatpak.Builder` is installed):
    ```bash
-   flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest packaging/flatpak/io.github.MisiJ00.WallpaperEngineGui.yml
+   flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest packaging/flatpak/io.github.misij00.linux-wallpaperengine-gui.yml
    ```
-4. Fork <https://github.com/flathub/flathub>, add the manifest under `io.github.MisiJ00.WallpaperEngineGui/`, and open a Pull Request against the **`new-pr`** branch.
+4. Fork <https://github.com/flathub/flathub>, add the manifest under `io.github.misij00.linux-wallpaperengine-gui/`, and open a Pull Request against the **`new-pr`** branch.
 
 ## 4. Arch Linux (AUR)
 

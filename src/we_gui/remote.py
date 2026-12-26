@@ -17,12 +17,12 @@ from .scanner import scan_wallpapers
 from .span import prepare_span_wallpapers
 
 REMOTE_BUS_NAME = APP_ID
-REMOTE_OBJECT_PATH = "/io/github/MisiJ00/WallpaperEngineGui/Remote"
-REMOTE_INTERFACE = "io.github.MisiJ00.WallpaperEngineGui.Remote"
+REMOTE_OBJECT_PATH = "/io/github/misij00/linux_wallpaperengine_gui/Remote"
+REMOTE_INTERFACE = "io.github.misij00.linux_wallpaperengine_gui.Remote"
 
 REMOTE_XML = """
 <node>
-  <interface name="io.github.MisiJ00.WallpaperEngineGui.Remote">
+  <interface name="io.github.misij00.linux_wallpaperengine_gui.Remote">
     <method name="Next">
       <arg type="s" name="monitor" direction="in"/>
       <arg type="b" name="ok" direction="out"/>

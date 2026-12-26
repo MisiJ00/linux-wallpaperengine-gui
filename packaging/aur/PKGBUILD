@@ -48,12 +48,12 @@ exec /usr/bin/python3 -m we_gui.main "$@"
 EOF
     chmod 755 "${pkgdir}/usr/bin/linux-wallpaperengine-gui"
 
-    install -Dm644 data/io.github.MisiJ00.WallpaperEngineGui.desktop \
-        "${pkgdir}/usr/share/applications/io.github.MisiJ00.WallpaperEngineGui.desktop"
-    install -Dm644 data/icons/io.github.MisiJ00.WallpaperEngineGui.svg \
-        "${pkgdir}/usr/share/icons/hicolor/scalable/apps/io.github.MisiJ00.WallpaperEngineGui.svg"
-    install -Dm644 data/io.github.MisiJ00.WallpaperEngineGui.metainfo.xml \
-        "${pkgdir}/usr/share/metainfo/io.github.MisiJ00.WallpaperEngineGui.metainfo.xml"
+    install -Dm644 data/io.github.misij00.linux-wallpaperengine-gui.desktop \
+        "${pkgdir}/usr/share/applications/io.github.misij00.linux-wallpaperengine-gui.desktop"
+    install -Dm644 data/icons/io.github.misij00.linux-wallpaperengine-gui.svg \
+        "${pkgdir}/usr/share/icons/hicolor/scalable/apps/io.github.misij00.linux-wallpaperengine-gui.svg"
+    install -Dm644 data/io.github.misij00.linux-wallpaperengine-gui.metainfo.xml \
+        "${pkgdir}/usr/share/metainfo/io.github.misij00.linux-wallpaperengine-gui.metainfo.xml"
     install -Dm644 LICENSE \
         "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 }

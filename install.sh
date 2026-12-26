@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-APP_ID="io.github.MisiJ00.WallpaperEngineGui"
+APP_ID="io.github.misij00.linux-wallpaperengine-gui"
 APP_DIR="$HOME/.local/share/linux-wallpaperengine-gui"
 BIN_DIR="$HOME/.local/bin"
 DESKTOP_DIR="$HOME/.local/share/applications"

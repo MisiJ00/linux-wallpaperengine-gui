@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_ID="io.github.MisiJ00.WallpaperEngineGui"
+APP_ID="io.github.misij00.linux-wallpaperengine-gui"
 
 echo "Uninstalling Linux Wallpaper Engine GUI..."
 

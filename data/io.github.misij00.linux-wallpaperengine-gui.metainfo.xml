@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.MisiJ00.WallpaperEngineGui</id>
+  <id>io.github.misij00.linux-wallpaperengine-gui</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <name>Wallpaper Engine GUI</name>
@@ -24,7 +24,7 @@
       <li>System tray icon, background autostart, and CLI / D-Bus remote control</li>
     </ul>
   </description>
-  <launchable type="desktop-id">io.github.MisiJ00.WallpaperEngineGui.desktop</launchable>
+  <launchable type="desktop-id">io.github.misij00.linux-wallpaperengine-gui.desktop</launchable>
   <screenshots>
     <screenshot type="default">
       <caption>Wallpaper library with multi-monitor overview bar and per-wallpaper settings inspector</caption>

@@ -1,13 +1,13 @@
-app-id: io.github.MisiJ00.WallpaperEngineGui
+app-id: io.github.misij00.linux-wallpaperengine-gui
 runtime: org.gnome.Platform
-runtime-version: '50'
+runtime-version: '51'
 sdk: org.gnome.Sdk
 command: linux-wallpaperengine-gui
 
 add-extensions:
   org.freedesktop.Platform.ffmpeg-full:
     directory: lib/ffmpeg
-    version: '25.08'
+    version: '26.08'
     add-ld-path: .
     no-autodownload: true
     autodelete: false
@@ -60,6 +60,7 @@ modules:
     buildsystem: cmake-ninja
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
+      - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
       - -DFREEGLUT_BUILD_DEMOS=OFF
       - -DFREEGLUT_BUILD_STATIC_LIBS=OFF
     sources:
@@ -71,6 +72,7 @@ modules:
     buildsystem: cmake-ninja
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
+      - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
       - -DBUILD_SHARED_LIBS=ON
       - -DGLFW_BUILD_EXAMPLES=OFF
       - -DGLFW_BUILD_TESTS=OFF
@@ -84,6 +86,7 @@ modules:
     buildsystem: cmake-ninja
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
+      - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
       - -DGLM_BUILD_TESTS=OFF
       - -DGLM_BUILD_INSTALL=ON
     sources:
@@ -139,7 +142,7 @@ modules:
     build-commands:
       - mkdir -p build/cef
       - mv cef-prebuilt/* build/cef/
-      - cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/app/lib/linux-wallpaperengine -DBUILD_TESTING=OFF -DCEF_DISTRIBUTION_TYPE=minimal
+      - cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_INSTALL_PREFIX=/app/lib/linux-wallpaperengine -DBUILD_TESTING=OFF -DCEF_DISTRIBUTION_TYPE=minimal
       - cmake --build build -j$FLATPAK_BUILDER_N_JOBS
       - cmake --install build
       - mkdir -p /app/bin
@@ -173,9 +176,9 @@ modules:
         exec python3 -m we_gui.main "$@"
         EOF
       - chmod +x /app/bin/linux-wallpaperengine-gui
-      - install -Dm644 data/io.github.MisiJ00.WallpaperEngineGui.desktop /app/share/applications/io.github.MisiJ00.WallpaperEngineGui.desktop
-      - install -Dm644 data/icons/io.github.MisiJ00.WallpaperEngineGui.svg /app/share/icons/hicolor/scalable/apps/io.github.MisiJ00.WallpaperEngineGui.svg
-      - install -Dm644 data/io.github.MisiJ00.WallpaperEngineGui.metainfo.xml /app/share/metainfo/io.github.MisiJ00.WallpaperEngineGui.metainfo.xml
+      - install -Dm644 data/io.github.misij00.linux-wallpaperengine-gui.desktop /app/share/applications/io.github.misij00.linux-wallpaperengine-gui.desktop
+      - install -Dm644 data/icons/io.github.misij00.linux-wallpaperengine-gui.svg /app/share/icons/hicolor/scalable/apps/io.github.misij00.linux-wallpaperengine-gui.svg
+      - install -Dm644 data/io.github.misij00.linux-wallpaperengine-gui.metainfo.xml /app/share/metainfo/io.github.misij00.linux-wallpaperengine-gui.metainfo.xml
     sources:
       - type: dir
         path: ../..

@@ -53,16 +53,16 @@ exec /usr/bin/python3 -m we_gui.main "$@"
 EOF
 chmod 0755 %{buildroot}%{_bindir}/%{name}
 
-install -Dm644 data/io.github.MisiJ00.WallpaperEngineGui.desktop \
-    %{buildroot}%{_datadir}/applications/io.github.MisiJ00.WallpaperEngineGui.desktop
-install -Dm644 data/icons/io.github.MisiJ00.WallpaperEngineGui.svg \
-    %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/io.github.MisiJ00.WallpaperEngineGui.svg
-install -Dm644 data/io.github.MisiJ00.WallpaperEngineGui.metainfo.xml \
-    %{buildroot}%{_datadir}/metainfo/io.github.MisiJ00.WallpaperEngineGui.metainfo.xml
+install -Dm644 data/io.github.misij00.linux-wallpaperengine-gui.desktop \
+    %{buildroot}%{_datadir}/applications/io.github.misij00.linux-wallpaperengine-gui.desktop
+install -Dm644 data/icons/io.github.misij00.linux-wallpaperengine-gui.svg \
+    %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/io.github.misij00.linux-wallpaperengine-gui.svg
+install -Dm644 data/io.github.misij00.linux-wallpaperengine-gui.metainfo.xml \
+    %{buildroot}%{_datadir}/metainfo/io.github.misij00.linux-wallpaperengine-gui.metainfo.xml
 
 %check
-desktop-file-validate %{buildroot}%{_datadir}/applications/io.github.MisiJ00.WallpaperEngineGui.desktop
-appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/io.github.MisiJ00.WallpaperEngineGui.metainfo.xml
+desktop-file-validate %{buildroot}%{_datadir}/applications/io.github.misij00.linux-wallpaperengine-gui.desktop
+appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/io.github.misij00.linux-wallpaperengine-gui.metainfo.xml
 PYTHONPATH=%{buildroot}%{_datadir}/%{name}/src python3 -m unittest discover -s tests
 
 %files
@@ -70,9 +70,9 @@ PYTHONPATH=%{buildroot}%{_datadir}/%{name}/src python3 -m unittest discover -s t
 %doc README.md CHANGELOG.md
 %{_bindir}/%{name}
 %{_datadir}/%{name}/
-%{_datadir}/applications/io.github.MisiJ00.WallpaperEngineGui.desktop
-%{_datadir}/icons/hicolor/scalable/apps/io.github.MisiJ00.WallpaperEngineGui.svg
-%{_datadir}/metainfo/io.github.MisiJ00.WallpaperEngineGui.metainfo.xml
+%{_datadir}/applications/io.github.misij00.linux-wallpaperengine-gui.desktop
+%{_datadir}/icons/hicolor/scalable/apps/io.github.misij00.linux-wallpaperengine-gui.svg
+%{_datadir}/metainfo/io.github.misij00.linux-wallpaperengine-gui.metainfo.xml
 
 %changelog
 * Sat Dec 26 2026 Mustafa <noreply@github.com> - 0.4.0-1

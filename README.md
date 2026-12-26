@@ -95,14 +95,14 @@ Uninstall later:
 - **Fedora COPR (RPM):** [packaging/rpm/linux-wallpaperengine-gui.spec](packaging/rpm/linux-wallpaperengine-gui.spec)
 - **Arch Linux (AUR `PKGBUILD`):** [packaging/aur/PKGBUILD](packaging/aur/PKGBUILD) (`linux-wallpaperengine-gui-git`)
 - **Flatpak Manifest & AppStream Metadata:**
-  - [packaging/flatpak/io.github.MisiJ00.WallpaperEngineGui.yml](packaging/flatpak/io.github.MisiJ00.WallpaperEngineGui.yml)
-  - [data/io.github.MisiJ00.WallpaperEngineGui.metainfo.xml](data/io.github.MisiJ00.WallpaperEngineGui.metainfo.xml)
+  - [packaging/flatpak/io.github.misij00.linux-wallpaperengine-gui.yml](packaging/flatpak/io.github.misij00.linux-wallpaperengine-gui.yml)
+  - [data/io.github.misij00.linux-wallpaperengine-gui.metainfo.xml](data/io.github.misij00.linux-wallpaperengine-gui.metainfo.xml)
 
 ---
 
 ### CLI & D-Bus Remote Control
 
-Commands talk to the running GUI over session D-Bus (`io.github.MisiJ00.WallpaperEngineGui`) and fall back cleanly to headless mode when the GUI is closed:
+Commands talk to the running GUI over session D-Bus (`io.github.misij00.linux-wallpaperengine-gui`) and fall back cleanly to headless mode when the GUI is closed:
 
 | Command | Action |
 | --- | --- |

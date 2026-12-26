@@ -33,8 +33,8 @@ jobs:
 
       - name: Validate desktop entry & AppStream metainfo
         run: |
-          desktop-file-validate data/io.github.MisiJ00.WallpaperEngineGui.desktop
-          appstreamcli validate --no-net data/io.github.MisiJ00.WallpaperEngineGui.metainfo.xml
+          desktop-file-validate data/io.github.misij00.linux-wallpaperengine-gui.desktop
+          appstreamcli validate --no-net data/io.github.misij00.linux-wallpaperengine-gui.metainfo.xml
 
       - name: Validate GI symbols & GTK4 CSS
         run: |
@@ -102,14 +102,14 @@ jobs:
 
       - name: Run flatpak-builder-lint
         run: |
-          flatpak-builder-lint manifest packaging/flatpak/io.github.MisiJ00.WallpaperEngineGui.yml
+          flatpak-builder-lint manifest packaging/flatpak/io.github.misij00.linux-wallpaperengine-gui.yml
 
   build-flatpak:
     name: Build Flatpak Bundle
     runs-on: ubuntu-latest
     needs: test
     container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
       options: --privileged
     steps:
       - name: Checkout repository
@@ -118,9 +118,9 @@ jobs:
       - name: Build Flatpak
         uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
-          bundle: io.github.MisiJ00.WallpaperEngineGui.flatpak
-          artifact-name: io.github.MisiJ00.WallpaperEngineGui.flatpak
-          manifest-path: packaging/flatpak/io.github.MisiJ00.WallpaperEngineGui.yml
+          bundle: io.github.misij00.linux-wallpaperengine-gui.flatpak
+          artifact-name: io.github.misij00.linux-wallpaperengine-gui.flatpak
+          manifest-path: packaging/flatpak/io.github.misij00.linux-wallpaperengine-gui.yml
           cache-key: flatpak-builder-${{ github.sha }}
 
   release:
@@ -138,7 +138,7 @@ jobs:
       - name: Download Flatpak bundle
         uses: actions/download-artifact@v4
         with:
-          name: io.github.MisiJ00.WallpaperEngineGui.flatpak
+          name: io.github.misij00.linux-wallpaperengine-gui.flatpak
           path: release-assets/
 
       - name: Create GitHub Release
