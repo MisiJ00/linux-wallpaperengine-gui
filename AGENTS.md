@@ -39,6 +39,7 @@ This document captures the architecture, hard-won technical invariants, UI desig
 | `src/we_gui/engine.py` | Engine binary discovery, display detection with geometry (`cosmic-randr`, `wlr-randr`, `xrandr`, DRM), per-monitor & span process management, pause/resume (`SIGSTOP`/`SIGCONT` + `/proc/<pid>/stat` detection), seamless overlap swap, live PipeWire audio routing (`pactl`), and live Unix socket control. |
 | `src/we_gui/autostart.py` | XDG autostart `.desktop` entry (`~/.config/autostart/linux-wallpaperengine-gui-restore.desktop`) and `restore_last_state()` (including span mode). |
 | `src/we_gui/ui/main_window.py` | Main `Adw.ApplicationWindow`: inline header search, centered monitor switcher, sub-toolbar type filters + sort + centered audio source selector, `Gtk.FlowBox` gallery, and right-side `Adw.OverlaySplitView` inspector. |
+| `src/we_gui/ui/display_overview.py` | Collapsible multi-monitor startup overview bar (`DisplayOverviewBar`, `DisplayTile` with `CoverThumbnailPaintable`). |
 | `src/we_gui/ui/wallpaper_card.py` | Compact `172×97` 16:9 card widget with fixed-size `CoverThumbnailPaintable` (prevents FlowBox hover relayouts), async `ThreadPoolExecutor` thumbnail loading, favorite badge, hover-only GIF animation, and clean `shutdown_thumbnail_loader()`. |
 | `src/we_gui/ui/workshop_view.py` | In-app Steam Workshop browser view (`WorkshopCard`, category/sort/rating filters, pagination, detail inspector, live `Installed` sync, `shutdown_workshop_loader()`). |
 | `src/we_gui/ui/playlists_dialog.py` | Modal `PlaylistsDialog` for creating, editing, and starting/stopping rotating playlists per monitor. |
@@ -48,7 +49,7 @@ This document captures the architecture, hard-won technical invariants, UI desig
 | `data/` | `.desktop` entry, flat graphite SVG icon, and AppStream `metainfo.xml`. |
 | `packaging/flatpak/` | Flatpak manifest (`io.github.linux_wallpaperengine_gui.yml`). |
 | `install.sh` / `uninstall.sh` | Per-user installer into `~/.local/{share,bin}` using `/usr/bin/python3` and Wayland-matching `io.github.linux_wallpaperengine_gui.desktop`. |
-| `tests/` | 96 unit & edge-case tests (`test_scanner.py`, `test_watcher.py`, `test_workshop.py`, `test_wallpaper_card.py`, `test_auto_pause.py`, `test_profiles.py`, `test_importer.py`, `test_span.py`, `test_remote.py`, `test_playlists.py`, `test_tray.py`, `test_engine.py`, `test_config.py`, `test_autostart.py`, `test_edge_cases.py`). |
+| `tests/` | 103 unit & edge-case tests (`test_scanner.py`, `test_watcher.py`, `test_workshop.py`, `test_wallpaper_card.py`, `test_session_and_overview.py`, `test_auto_pause.py`, `test_profiles.py`, `test_importer.py`, `test_span.py`, `test_remote.py`, `test_playlists.py`, `test_tray.py`, `test_engine.py`, `test_config.py`, `test_autostart.py`, `test_edge_cases.py`). |
 
 ---
 

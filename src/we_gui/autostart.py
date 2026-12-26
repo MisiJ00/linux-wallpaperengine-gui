@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import os
+import time
 from pathlib import Path
 
 from .config import load_config
@@ -71,7 +72,9 @@ def enable_autostart(exec_cmd: str | None = None) -> Path:
             "Terminal=false",
             "NoDisplay=true",
             "Hidden=false",
+            "StartupNotify=false",
             "X-GNOME-Autostart-enabled=true",
+            "X-GNOME-Autostart-Delay=2",
             "",
         ]
     )
@@ -122,7 +125,11 @@ def _invoke_apply_all(
         controller.apply_all(assignments, default_settings)
 
 
-def restore_last_state(config: AppConfig | None = None) -> int:
+def restore_last_state(
+    config: AppConfig | None = None,
+    *,
+    wait_for_displays: bool = False,
+) -> int:
     """Restore previously active wallpapers from config.
 
     Returns the number of displays restored, or 0 if there are no valid saved
@@ -135,6 +142,14 @@ def restore_last_state(config: AppConfig | None = None) -> int:
     controller = WallpaperEngineController(cfg.binary_path)
     if controller.binary is None:
         return 0
+
+    if wait_for_displays:
+        from .engine import detect_monitors
+
+        for _ in range(8):
+            if detect_monitors():
+                break
+            time.sleep(0.5)
 
     wallpapers = scan_wallpapers(cfg.custom_workshop_dirs)
     wallpapers_by_id = {wp.id: wp for wp in wallpapers}

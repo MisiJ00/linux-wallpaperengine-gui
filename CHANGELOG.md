@@ -5,6 +5,8 @@ All notable changes to **Linux Wallpaper Engine GUI** are documented in this fil
 ## [0.4.0] — Unreleased
 
 ### Added
+- **Multi-monitor startup overview bar:** Added `DisplayOverviewBar` (`src/we_gui/ui/display_overview.py`) at the top of the Library showing every connected display left-to-right with its live `80×45` thumbnail (`CoverThumbnailPaintable`), resolution, active wallpaper title, audio icon, and collapse toggle.
+- **Background-only autostart & atomic session restore:** Added `StartupNotify=false`, `X-GNOME-Autostart-Delay=2`, and `wait_for_displays=True` retry in `--restore`; atomic `fsync` + `os.replace()` config saves; `last_selected_monitor` persistence; `SIGTERM`/`SIGINT`/`SIGHUP` session-save handlers; and automatic last-session restore when reopening the GUI.
 - **Reason-based auto-pause engine:** `PauseArbiter` + `AutoPauseMonitor` supporting UPower battery discharging (with sysfs fallback), `PowerProfiles` `power-saver` mode, Feral GameMode (`ClientCount > 0`), and comma-separated per-app `/proc` rules (`.exe`/Proton aware, excludes self/engine/GUI).
 - **Multi-monitor profiles / presets:** Save, update, delete, and apply named setups (wallpapers, audio display, active playlists, span mode) via `ProfilesDialog` (`Ctrl+Shift+P`).
 - **Local media importer:** Import local video, GIF, and static images (`ffmpeg`) directly into Wallpaper Engine folder layout with safe deletion restricted strictly to the local wallpapers directory.

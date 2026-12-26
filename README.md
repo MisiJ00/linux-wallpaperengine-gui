@@ -135,7 +135,7 @@ Commands talk to the running GUI over session D-Bus (`io.github.linux_wallpapere
 | `src/we_gui/engine.py` | Display detection (with geometry), per-monitor & span process control, pause/resume, PipeWire `pactl` live audio, and Unix socket live settings |
 | `src/we_gui/autostart.py` | XDG autostart `.desktop` management & `restore_last_state()` (incl. span mode) |
 | `src/we_gui/ui/` | GTK4/Libadwaita UI (`main_window.py`, `wallpaper_card.py`, `workshop_view.py`, `playlists_dialog.py`, `profiles_dialog.py`, `setup_assistant.py`, `style.css`) |
-| `tests/` | 96 unit & edge-case tests across 15 test modules |
+| `tests/` | 103 unit & edge-case tests across 16 test modules |
 | `AGENTS.md` | Architecture notes, technical invariants, and contributor/agent handoff guide |
 
 ---

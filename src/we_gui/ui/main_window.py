@@ -45,6 +45,7 @@ from ..scanner import get_workshop_dirs, load_wallpaper_properties, scan_wallpap
 from ..span import prepare_span_wallpapers  # noqa: E402
 from ..tray import StatusNotifierTray  # noqa: E402
 from ..watcher import WorkshopWatcher, open_steam_workshop  # noqa: E402
+from .display_overview import DisplayOverviewBar  # noqa: E402
 from .playlists_dialog import PlaylistsDialog  # noqa: E402
 from .profiles_dialog import ProfilesDialog  # noqa: E402
 from .setup_assistant import SetupAssistantDialog  # noqa: E402
@@ -93,6 +94,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._prop_debounce_id: int = 0
         self._apply_seq: int = 0
         self._scan_seq: int = 0
+        self._initial_restore_checked: bool = False
         self._watcher = WorkshopWatcher(self._on_workshop_fs_change)
         self._playlist_timers: dict[str, int] = {}
         self._playlist_timer_specs: dict[str, tuple[str, int]] = {}
@@ -154,7 +156,12 @@ class MainWindow(Adw.ApplicationWindow):
     def tray_active(self) -> bool:
         return self._tray_active
 
+    def _save_session_state(self) -> None:
+        self._config.last_selected_monitor = self._selected_monitor
+        save_config(self._config)
+
     def _on_close_request(self, *_args: object) -> bool:
+        self._save_session_state()
         if self._config.minimize_to_tray and self._tray_active and not self._quitting:
             self.set_visible(False)
             self._update_tray_state()
@@ -164,6 +171,7 @@ class MainWindow(Adw.ApplicationWindow):
 
     def _on_quit_app(self, *_args: object) -> None:
         self._quitting = True
+        self._save_session_state()
         self._remote.stop()
         self._auto_pause.stop()
         self._cancel_all_playlist_timers()
@@ -456,7 +464,13 @@ class MainWindow(Adw.ApplicationWindow):
         self._split_view.set_min_sidebar_width(284)
         self._split_view.set_max_sidebar_width(308)
         self._split_view.set_show_sidebar(False)
-        self._split_view.set_content(self._stack)
+        self._display_overview = DisplayOverviewBar(
+            on_select_monitor=self._on_overview_select_monitor
+        )
+        library_content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        library_content.append(self._display_overview)
+        library_content.append(self._stack)
+        self._split_view.set_content(library_content)
         self._split_view.set_sidebar(self._build_inspector_sidebar())
 
         self._inspector_toggle.bind_property(
@@ -801,13 +815,15 @@ class MainWindow(Adw.ApplicationWindow):
         session_group.append(session_heading)
 
         autostart_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        autostart_lbl = Gtk.Label(label="Restore on login")
+        autostart_lbl = Gtk.Label(label="Autostart wallpapers on login")
         autostart_lbl.add_css_class("settings-label")
         autostart_lbl.set_xalign(0)
         autostart_lbl.set_hexpand(True)
         self._autostart_switch = Gtk.Switch()
         self._autostart_switch.set_valign(Gtk.Align.CENTER)
-        self._autostart_switch.set_tooltip_text("Restore active wallpapers automatically on desktop login")
+        self._autostart_switch.set_tooltip_text(
+            "Starts only your active wallpapers in the background on login (no window)"
+        )
         self._autostart_switch.connect("notify::active", self._on_autostart_toggled)
         autostart_row.append(autostart_lbl)
         autostart_row.append(self._autostart_switch)
@@ -1218,6 +1234,13 @@ class MainWindow(Adw.ApplicationWindow):
         changed = new_sig != old_sig
 
         self._monitors = monitors
+        monitor_names = [m.name for m in monitors]
+        is_first_scan = not auto_triggered and not self._initial_restore_checked
+        if is_first_scan:
+            self._initial_restore_checked = True
+            if self._config.last_selected_monitor in monitor_names:
+                self._selected_monitor = self._config.last_selected_monitor
+
         self._rebuild_monitor_selector()
         self._engine_running = running
         self._engine_banner.set_revealed(not has_binary)
@@ -1230,6 +1253,44 @@ class MainWindow(Adw.ApplicationWindow):
             self._rebuild_gallery()
             self._workshop_view.set_installed_ids(set(self._wallpapers_by_id.keys()))
 
+        # Automatically restore the last saved session when opening the GUI if nothing is running yet
+        restored_on_open = False
+        if is_first_scan and not running and has_binary:
+            if (
+                self._config.span_mode
+                and self._config.span_wallpaper_id in self._wallpapers_by_id
+                and len(self._monitors) >= 2
+            ):
+                restored_on_open = True
+                self._apply_span_wallpaper(
+                    self._wallpapers_by_id[self._config.span_wallpaper_id],
+                    show_toast=True,
+                    custom_toast="Restored last session (Span)",
+                )
+            elif self._config.active_wallpapers:
+                connected_set = set(monitor_names)
+                assignments: dict[str, Wallpaper] = {}
+                for mon, wid in self._config.active_wallpapers.items():
+                    if connected_set and mon not in connected_set:
+                        continue
+                    wp = self._wallpapers_by_id.get(wid)
+                    if wp is not None:
+                        assignments[mon] = wp
+                if not assignments and not connected_set:
+                    for mon, wid in self._config.active_wallpapers.items():
+                        wp = self._wallpapers_by_id.get(wid)
+                        if wp is not None:
+                            assignments[mon] = wp
+                if assignments:
+                    restored_on_open = True
+                    self._engine_running = True
+                    self._sync_active_indicators()
+                    self._apply_async(
+                        assignments,
+                        self._current_settings(),
+                        toast_on_success="Restored last session",
+                    )
+
         self._sync_active_indicators()
         self._sync_playlist_timers()
 
@@ -1241,7 +1302,7 @@ class MainWindow(Adw.ApplicationWindow):
                 self._show_toast(f"Workshop updated · +{added_count} new")
             else:
                 self._show_toast("Workshop updated")
-        elif show_toast:
+        elif show_toast and not restored_on_open:
             self._show_toast(f"{len(self._wallpapers)} wallpapers indexed")
         return False
 
@@ -1419,6 +1480,7 @@ class MainWindow(Adw.ApplicationWindow):
             self._status_summary.set_label(f"{len(self._wallpapers)} wallpapers")
 
         self._sync_settings_ui()
+        self._update_display_overview()
         self._update_tray_state()
 
     def _current_settings(self) -> WallpaperSettings:
@@ -1833,6 +1895,7 @@ class MainWindow(Adw.ApplicationWindow):
                 self._config.default_settings.silent = False
         save_config(self._config)
         self._sync_settings_ui()
+        self._update_display_overview()
         self._update_tray_state()
 
         assignments = self._running_assignments()
@@ -1857,6 +1920,7 @@ class MainWindow(Adw.ApplicationWindow):
         save_config(self._config)
         self._rendered_props_wp_id = None
         self._sync_settings_ui()
+        self._update_display_overview()
         self._update_tray_state()
         if self._engine_running:
             defaults = self._config.default_settings
@@ -1973,6 +2037,7 @@ class MainWindow(Adw.ApplicationWindow):
         target.fps = fps
         save_config(self._config)
         self._sync_settings_ui()
+        self._update_display_overview()
         self._update_tray_state()
         if not (
             self._engine_running
@@ -1989,6 +2054,7 @@ class MainWindow(Adw.ApplicationWindow):
         target.scaling = mode
         save_config(self._config)
         self._sync_settings_ui()
+        self._update_display_overview()
         self._update_tray_state()
         if not (
             self._engine_running
@@ -2005,6 +2071,7 @@ class MainWindow(Adw.ApplicationWindow):
         target.clamp = mode
         save_config(self._config)
         self._sync_settings_ui()
+        self._update_display_overview()
         self._update_tray_state()
         self._reapply_running_with_current_settings()
 
@@ -2020,6 +2087,7 @@ class MainWindow(Adw.ApplicationWindow):
         setattr(target, attr_name, value)
         save_config(self._config)
         self._sync_settings_ui()
+        self._update_display_overview()
         self._update_tray_state()
         self._reapply_running_with_current_settings()
 
@@ -2263,6 +2331,7 @@ class MainWindow(Adw.ApplicationWindow):
         target.no_fullscreen_pause = no_fullscreen_pause
         save_config(self._config)
         self._sync_settings_ui()
+        self._update_display_overview()
         self._update_tray_state()
         if not (
             self._engine_running
@@ -2282,6 +2351,7 @@ class MainWindow(Adw.ApplicationWindow):
         target.no_automute = no_automute
         save_config(self._config)
         self._sync_settings_ui()
+        self._update_display_overview()
         self._update_tray_state()
         if not (
             self._engine_running
@@ -2487,6 +2557,15 @@ class MainWindow(Adw.ApplicationWindow):
         self._engine = WallpaperEngineController(self._config.binary_path)
         self._refresh_wallpapers(show_toast=True)
 
+    def _on_overview_select_monitor(self, monitor_name: str) -> None:
+        btn = self._monitor_buttons.get(monitor_name)
+        if btn is not None and not btn.get_active():
+            btn.set_active(True)
+            return
+        self._selected_monitor = monitor_name
+        self._workshop_view.set_target_monitor(monitor_name)
+        self._sync_active_indicators()
+
     def _on_monitor_toggled(self, button: Gtk.ToggleButton, monitor_name: str) -> None:
         if not button.get_active():
             return
@@ -2525,6 +2604,7 @@ class MainWindow(Adw.ApplicationWindow):
                 target.volume = 50
         save_config(self._config)
         self._sync_settings_ui()
+        self._update_display_overview()
         self._update_tray_state()
 
         assignments = self._running_assignments()
@@ -2747,3 +2827,14 @@ class MainWindow(Adw.ApplicationWindow):
         toast.set_use_markup(False)
         toast.set_timeout(2)
         self._toast_overlay.add_toast(toast)
+
+    def _update_display_overview(self) -> None:
+        self._display_overview.update(
+            self._monitors,
+            self._config.active_wallpapers,
+            self._wallpapers_by_id,
+            selected_monitor=self._selected_monitor,
+            audio_monitor=self._config.audio_monitor,
+            span_mode=self._config.span_mode,
+            engine_running=self._engine_running,
+        )

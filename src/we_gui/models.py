@@ -140,6 +140,7 @@ class AppConfig:
     pause_on_power_saver: bool = False
     pause_on_gamemode: bool = False
     pause_apps: list[str] = field(default_factory=list)
+    last_selected_monitor: str = ""
 
     def effective_settings(self, wallpaper_id: str | None = None) -> WallpaperSettings:
         if wallpaper_id and wallpaper_id in self.wallpaper_settings:

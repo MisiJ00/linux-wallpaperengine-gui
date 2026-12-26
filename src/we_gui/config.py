@@ -174,6 +174,7 @@ def load_config() -> AppConfig:
             pause_on_power_saver=bool(raw.get("pause_on_power_saver", False)),
             pause_on_gamemode=bool(raw.get("pause_on_gamemode", False)),
             pause_apps=_parse_pause_apps(raw.get("pause_apps", [])),
+            last_selected_monitor=str(raw.get("last_selected_monitor", "") or ""),
         )
     except Exception:
         return AppConfig()
@@ -182,4 +183,10 @@ def load_config() -> AppConfig:
 def save_config(config: AppConfig) -> None:
     path = get_config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(asdict(config), indent=2), encoding="utf-8")
+    tmp_path = path.with_suffix(".json.tmp")
+    payload = json.dumps(asdict(config), indent=2)
+    with tmp_path.open("w", encoding="utf-8") as fh:
+        fh.write(payload)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp_path, path)
