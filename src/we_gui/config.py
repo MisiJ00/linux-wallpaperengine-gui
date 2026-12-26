@@ -7,7 +7,7 @@ import os
 from dataclasses import asdict
 from pathlib import Path
 
-from .models import AppConfig, Playlist, WallpaperSettings
+from .models import AppConfig, Playlist, Profile, WallpaperSettings
 
 
 def get_config_dir() -> Path:
@@ -20,7 +20,40 @@ def get_config_path() -> Path:
     return get_config_dir() / "config.json"
 
 
-def _parse_settings(raw: dict[str, object]) -> WallpaperSettings:
+def _safe_int(value: object, default: int) -> int:
+    if isinstance(value, bool):
+        return default
+    try:
+        return int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return default
+
+
+def _parse_str_dict(raw: object) -> dict[str, str]:
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k): str(v) for k, v in raw.items() if k and v is not None}
+
+
+def _parse_pause_apps(raw: object) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    result: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        name = str(item).strip()
+        if not name:
+            continue
+        key = name.lower()
+        if key not in seen:
+            seen.add(key)
+            result.append(name)
+    return result
+
+
+def _parse_settings(raw: object) -> WallpaperSettings:
+    if not isinstance(raw, dict):
+        return WallpaperSettings()
     scaling = str(raw.get("scaling", "default"))
     if scaling not in ("default", "fill", "fit", "stretch"):
         scaling = "default"
@@ -34,8 +67,8 @@ def _parse_settings(raw: dict[str, object]) -> WallpaperSettings:
             props[str(k)] = str(v)
     return WallpaperSettings(
         silent=bool(raw.get("silent", True)),
-        volume=max(0, min(100, int(raw.get("volume", 50)))),
-        fps=max(1, int(raw.get("fps", 30))),
+        volume=max(0, min(100, _safe_int(raw.get("volume", 50), 50))),
+        fps=max(1, _safe_int(raw.get("fps", 30), 30)),
         no_fullscreen_pause=bool(raw.get("no_fullscreen_pause", False)),
         no_automute=bool(raw.get("no_automute", True)),
         scaling=scaling,  # type: ignore[arg-type]
@@ -61,10 +94,7 @@ def _parse_playlists(raw: object) -> list[Playlist]:
         order = str(item.get("order", "sequential"))
         if order not in ("sequential", "random"):
             order = "sequential"
-        try:
-            interval = max(1, int(item.get("interval_minutes", 15)))
-        except (TypeError, ValueError):
-            interval = 15
+        interval = max(1, _safe_int(item.get("interval_minutes", 15), 15))
         wp_ids_raw = item.get("wallpaper_ids", [])
         wp_ids = [str(w) for w in wp_ids_raw] if isinstance(wp_ids_raw, list) else []
         playlists.append(
@@ -78,12 +108,37 @@ def _parse_playlists(raw: object) -> list[Playlist]:
     return playlists
 
 
+def _parse_profiles(raw: object) -> list[Profile]:
+    if not isinstance(raw, list):
+        return []
+    profiles: list[Profile] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name", "")).strip()
+        if not name:
+            continue
+        profiles.append(
+            Profile(
+                name=name,
+                wallpapers=_parse_str_dict(item.get("wallpapers", {})),
+                audio_monitor=str(item.get("audio_monitor", "") or ""),
+                active_playlists=_parse_str_dict(item.get("active_playlists", {})),
+                span_mode=bool(item.get("span_mode", False)),
+                span_wallpaper_id=str(item.get("span_wallpaper_id", "") or ""),
+            )
+        )
+    return profiles
+
+
 def load_config() -> AppConfig:
     path = get_config_path()
     if not path.is_file():
         return AppConfig()
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            return AppConfig()
         settings = _parse_settings(raw.get("default_settings", {}))
         per_wp_raw = raw.get("wallpaper_settings", {})
         per_wp: dict[str, WallpaperSettings] = {}
@@ -95,26 +150,30 @@ def load_config() -> AppConfig:
         if sort_mode not in ("title_asc", "title_desc", "newest", "favorites"):
             sort_mode = "title_asc"
         favorites_raw = raw.get("favorites", [])
-        favorites = [str(f) for f in favorites_raw] if isinstance(favorites_raw, list) else []
-        active_pl_raw = raw.get("active_playlists", {})
-        active_pl = (
-            {str(k): str(v) for k, v in active_pl_raw.items() if k and v}
-            if isinstance(active_pl_raw, dict)
-            else {}
-        )
+        favorites = [str(f) for f in favorites_raw if f] if isinstance(favorites_raw, list) else []
+        custom_dirs_raw = raw.get("custom_workshop_dirs", [])
+        custom_dirs = [str(d) for d in custom_dirs_raw if d] if isinstance(custom_dirs_raw, list) else []
         return AppConfig(
-            binary_path=str(raw.get("binary_path", "")),
-            custom_workshop_dirs=list(raw.get("custom_workshop_dirs", [])),
-            active_wallpapers=dict(raw.get("active_wallpapers", {})),
-            audio_monitor=str(raw.get("audio_monitor", "")),
+            binary_path=str(raw.get("binary_path", "") or ""),
+            custom_workshop_dirs=custom_dirs,
+            active_wallpapers=_parse_str_dict(raw.get("active_wallpapers", {})),
+            audio_monitor=str(raw.get("audio_monitor", "") or ""),
             default_settings=settings,
             wallpaper_settings=per_wp,
             autostart_enabled=bool(raw.get("autostart_enabled", False)),
             favorites=favorites,
             sort_mode=sort_mode,  # type: ignore[arg-type]
             playlists=_parse_playlists(raw.get("playlists", [])),
-            active_playlists=active_pl,
+            active_playlists=_parse_str_dict(raw.get("active_playlists", {})),
             minimize_to_tray=bool(raw.get("minimize_to_tray", False)),
+            profiles=_parse_profiles(raw.get("profiles", [])),
+            active_profile=str(raw.get("active_profile", "") or ""),
+            span_mode=bool(raw.get("span_mode", False)),
+            span_wallpaper_id=str(raw.get("span_wallpaper_id", "") or ""),
+            pause_on_battery=bool(raw.get("pause_on_battery", False)),
+            pause_on_power_saver=bool(raw.get("pause_on_power_saver", False)),
+            pause_on_gamemode=bool(raw.get("pause_on_gamemode", False)),
+            pause_apps=_parse_pause_apps(raw.get("pause_apps", [])),
         )
     except Exception:
         return AppConfig()

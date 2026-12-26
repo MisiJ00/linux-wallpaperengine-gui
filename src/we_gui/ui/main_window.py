@@ -18,6 +18,7 @@ from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk, Pango  #
 
 from .. import APP_NAME  # noqa: E402
 from ..autostart import is_autostart_enabled, set_autostart  # noqa: E402
+from ..auto_pause import AutoPauseMonitor, PauseArbiter, parse_pause_apps_text  # noqa: E402
 from ..config import load_config, save_config  # noqa: E402
 from ..engine import WallpaperEngineController, detect_monitors  # noqa: E402
 from ..models import (  # noqa: E402
@@ -89,6 +90,11 @@ class MainWindow(Adw.ApplicationWindow):
             on_quit=self._on_quit_app,
         )
         self._tray_active: bool = self._tray.start()
+        self._pause_arbiter = PauseArbiter()
+        self._auto_pause = AutoPauseMonitor(
+            self._on_auto_pause_reason_changed,
+            self._on_auto_pause_apps_changed,
+        )
         self._fps_buttons: dict[int, Gtk.ToggleButton] = {}
         self._scaling_buttons: dict[ScalingMode, Gtk.ToggleButton] = {}
         self._clamp_buttons: dict[ClampMode, Gtk.ToggleButton] = {}
@@ -98,6 +104,13 @@ class MainWindow(Adw.ApplicationWindow):
 
         self._build_ui()
         self._setup_shortcuts()
+        self._auto_pause.configure(
+            on_battery=self._config.pause_on_battery,
+            on_power_saver=self._config.pause_on_power_saver,
+            on_gamemode=self._config.pause_on_gamemode,
+            pause_apps=self._config.pause_apps,
+        )
+        self._auto_pause.start()
         self.connect("close-request", self._on_close_request)
         self._refresh_wallpapers()
 
@@ -115,6 +128,7 @@ class MainWindow(Adw.ApplicationWindow):
 
     def _on_quit_app(self, *_args: object) -> None:
         self._quitting = True
+        self._auto_pause.stop()
         self._cancel_all_playlist_timers()
         self._watcher.stop()
         self._tray.stop()
@@ -141,7 +155,8 @@ class MainWindow(Adw.ApplicationWindow):
             n = len(self._config.active_wallpapers)
             tooltip = f"{n} display{'s' if n != 1 else ''} active"
             if is_paused:
-                tooltip += " (paused)"
+                reason = self._pause_arbiter.summary_label()
+                tooltip += f" (paused: {reason})" if reason else " (paused)"
         else:
             tooltip = "Idle"
         self._tray.update_state(
@@ -723,6 +738,56 @@ class MainWindow(Adw.ApplicationWindow):
         tray_row.append(self._tray_switch)
         session_group.append(tray_row)
 
+        # Collapsed auto-pause rules expander
+        auto_pause_expander = Gtk.Expander(label="Auto-pause rules")
+        auto_pause_expander.add_css_class("inspector-expander")
+        ap_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        ap_box.set_margin_top(6)
+
+        def _add_ap_switch(label_text: str, attr_name: str) -> Gtk.Switch:
+            r = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            l = Gtk.Label(label=label_text)
+            l.add_css_class("settings-label")
+            l.set_xalign(0)
+            l.set_hexpand(True)
+            sw = Gtk.Switch()
+            sw.set_valign(Gtk.Align.CENTER)
+            sw.connect("notify::active", self._on_auto_pause_switch_toggled, attr_name)
+            r.append(l)
+            r.append(sw)
+            ap_box.append(r)
+            return sw
+
+        self._ap_battery_switch = _add_ap_switch("Pause on battery", "pause_on_battery")
+        self._ap_power_saver_switch = _add_ap_switch(
+            "Pause on power saver", "pause_on_power_saver"
+        )
+        self._ap_gamemode_switch = _add_ap_switch(
+            "Pause during GameMode", "pause_on_gamemode"
+        )
+
+        ap_apps_lbl = Gtk.Label(label="Pause on apps (comma-separated)")
+        ap_apps_lbl.add_css_class("settings-label")
+        ap_apps_lbl.set_xalign(0)
+        ap_box.append(ap_apps_lbl)
+
+        ap_apps_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self._ap_apps_entry = Gtk.Entry()
+        self._ap_apps_entry.set_hexpand(True)
+        self._ap_apps_entry.set_placeholder_text("blender, obs")
+        self._ap_apps_entry.connect("activate", self._on_auto_pause_apps_saved)
+        ap_apps_row.append(self._ap_apps_entry)
+
+        ap_save_btn = Gtk.Button(icon_name="emblem-ok-symbolic")
+        ap_save_btn.add_css_class("flat")
+        ap_save_btn.set_tooltip_text("Save app pause rules")
+        ap_save_btn.connect("clicked", self._on_auto_pause_apps_saved)
+        ap_apps_row.append(ap_save_btn)
+        ap_box.append(ap_apps_row)
+
+        auto_pause_expander.set_child(ap_box)
+        session_group.append(auto_pause_expander)
+
         setup_btn = Gtk.Button(label="Setup & paths…")
         setup_btn.add_css_class("action-btn")
         setup_btn.add_css_class("flat")
@@ -1087,15 +1152,21 @@ class MainWindow(Adw.ApplicationWindow):
 
         selected_has_wp = self._selected_monitor in running_monitors
         paused = self._engine.is_paused()
+        pause_reason = self._pause_arbiter.summary_label() if paused else ""
         self._pause_button.set_sensitive(self._engine_running)
         self._syncing_settings_ui = True
         self._pause_button.set_active(paused)
         self._pause_button.set_icon_name(
             "media-playback-start-symbolic" if paused else "media-playback-pause-symbolic"
         )
-        self._pause_button.set_tooltip_text(
-            "Resume wallpapers (Ctrl+P)" if paused else "Pause wallpapers (Ctrl+P)"
-        )
+        if paused and pause_reason and pause_reason != "Manual":
+            self._pause_button.set_tooltip_text(
+                f"Paused by {pause_reason} — click to toggle manual pause (Ctrl+P)"
+            )
+        else:
+            self._pause_button.set_tooltip_text(
+                "Resume wallpapers (Ctrl+P)" if paused else "Pause wallpapers (Ctrl+P)"
+            )
         self._syncing_settings_ui = False
 
         self._stop_button.set_sensitive(self._engine_running)
@@ -1118,7 +1189,7 @@ class MainWindow(Adw.ApplicationWindow):
             if active_pl_name:
                 label += f" · {active_pl_name}"
             if paused:
-                label += " · Paused"
+                label += f" · Paused ({pause_reason})" if pause_reason else " · Paused"
             self._status_summary.set_label(label)
         else:
             self._status_summary.set_label(f"{len(self._wallpapers)} wallpapers")
@@ -1257,6 +1328,10 @@ class MainWindow(Adw.ApplicationWindow):
             self._automute_switch.set_active(not cfg.no_automute)
             self._autostart_switch.set_active(is_autostart_enabled())
             self._tray_switch.set_active(self._config.minimize_to_tray)
+            self._ap_battery_switch.set_active(self._config.pause_on_battery)
+            self._ap_power_saver_switch.set_active(self._config.pause_on_power_saver)
+            self._ap_gamemode_switch.set_active(self._config.pause_on_gamemode)
+            self._ap_apps_entry.set_text(", ".join(self._config.pause_apps))
             self._sync_wallpaper_properties_ui(active_wp, cfg)
         finally:
             self._syncing_settings_ui = False
@@ -1806,6 +1881,71 @@ class MainWindow(Adw.ApplicationWindow):
             only_monitor=monitor,
         )
 
+    def _apply_pause_transition(self, should_pause: bool | None, *, toast: bool = False) -> None:
+        if should_pause is None or not self._engine_running:
+            return
+        if should_pause:
+            self._engine.pause_all()
+            if toast:
+                reason = self._pause_arbiter.summary_label()
+                self._show_toast(
+                    f"Paused ({reason})" if reason and reason != "Manual" else "Wallpapers paused"
+                )
+        else:
+            self._engine.resume_all()
+            if toast:
+                self._show_toast("Wallpapers resumed")
+        self._sync_active_indicators()
+
+    def _on_auto_pause_reason_changed(self, reason: str, active: bool) -> None:
+        transition = self._pause_arbiter.set_reason(reason, active)
+        if transition is not None:
+            self._apply_pause_transition(transition, toast=self._engine_running)
+        elif self._engine_running and self._pause_arbiter.is_paused:
+            self._sync_active_indicators()
+
+    def _on_auto_pause_apps_changed(self, matched_apps: list[str]) -> None:
+        new_reasons = {f"app:{name}" for name in matched_apps}
+        was_paused = self._pause_arbiter.is_paused
+        self._pause_arbiter.clear_prefix("app:")
+        for reason in new_reasons:
+            self._pause_arbiter.set_reason(reason, True)
+        now_paused = self._pause_arbiter.is_paused
+        if was_paused != now_paused:
+            self._apply_pause_transition(now_paused, toast=self._engine_running)
+        elif self._engine_running and now_paused:
+            self._sync_active_indicators()
+
+    def _on_auto_pause_switch_toggled(
+        self, switch: Gtk.Switch, _pspec: object, attr_name: str
+    ) -> None:
+        if self._syncing_settings_ui:
+            return
+        setattr(self._config, attr_name, switch.get_active())
+        save_config(self._config)
+        self._auto_pause.configure(
+            on_battery=self._config.pause_on_battery,
+            on_power_saver=self._config.pause_on_power_saver,
+            on_gamemode=self._config.pause_on_gamemode,
+            pause_apps=self._config.pause_apps,
+        )
+
+    def _on_auto_pause_apps_saved(self, *_args: object) -> None:
+        if self._syncing_settings_ui:
+            return
+        apps = parse_pause_apps_text(self._ap_apps_entry.get_text())
+        self._config.pause_apps = apps
+        save_config(self._config)
+        self._auto_pause.configure(
+            on_battery=self._config.pause_on_battery,
+            on_power_saver=self._config.pause_on_power_saver,
+            on_gamemode=self._config.pause_on_gamemode,
+            pause_apps=self._config.pause_apps,
+        )
+        self._show_toast(
+            f"Watching {len(apps)} app rule(s)" if apps else "App pause rules cleared"
+        )
+
     def _on_pause_toggled(self, button: Gtk.ToggleButton) -> None:
         if self._syncing_settings_ui:
             return
@@ -1815,11 +1955,19 @@ class MainWindow(Adw.ApplicationWindow):
             self._syncing_settings_ui = False
             return
         if button.get_active():
+            self._pause_arbiter.set_reason("manual", True)
             self._engine.pause_all()
             self._show_toast("Wallpapers paused")
         else:
-            self._engine.resume_all()
-            self._show_toast("Wallpapers resumed")
+            self._pause_arbiter.set_reason("manual", False)
+            if self._pause_arbiter.is_paused:
+                # Clear auto-pause reasons only when user explicitly clicks resume? Better:
+                # keep auto-pause active and explain why it stays paused.
+                reason = self._pause_arbiter.summary_label()
+                self._show_toast(f"Still paused by {reason}")
+            else:
+                self._engine.resume_all()
+                self._show_toast("Wallpapers resumed")
         self._sync_active_indicators()
 
     def _on_fullscreen_pause_toggled(self, switch: Gtk.Switch, _pspec: object) -> None:
@@ -2107,6 +2255,7 @@ class MainWindow(Adw.ApplicationWindow):
             return
 
         self._engine.stop()
+        self._pause_arbiter.clear_all()
         self._engine_running = False
         self._config.active_wallpapers.clear()
         self._config.active_playlists.clear()
@@ -2117,6 +2266,7 @@ class MainWindow(Adw.ApplicationWindow):
 
     def _on_stop_all_clicked(self, *_args: object) -> None:
         self._engine.stop()
+        self._pause_arbiter.clear_all()
         self._engine_running = False
         self._config.active_wallpapers.clear()
         self._config.active_playlists.clear()

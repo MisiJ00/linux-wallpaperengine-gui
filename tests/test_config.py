@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from we_gui.config import load_config, save_config
-from we_gui.models import AppConfig, Playlist, WallpaperSettings
+from we_gui.models import AppConfig, Playlist, Profile, WallpaperSettings
 
 
 class ConfigTests(unittest.TestCase):
@@ -58,6 +58,23 @@ class ConfigTests(unittest.TestCase):
                     ],
                     active_playlists={"DP-2": "Chill"},
                     minimize_to_tray=True,
+                    profiles=[
+                        Profile(
+                            name="Gaming",
+                            wallpapers={"DP-2": "111"},
+                            audio_monitor="DP-2",
+                            active_playlists={"DP-2": "Chill"},
+                            span_mode=True,
+                            span_wallpaper_id="111",
+                        )
+                    ],
+                    active_profile="Gaming",
+                    span_mode=True,
+                    span_wallpaper_id="111",
+                    pause_on_battery=True,
+                    pause_on_power_saver=True,
+                    pause_on_gamemode=True,
+                    pause_apps=["blender", "obs"],
                 )
                 save_config(cfg)
                 loaded = load_config()
@@ -86,6 +103,17 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(loaded.playlists[0].order, "random")
         self.assertEqual(loaded.active_playlists, {"DP-2": "Chill"})
         self.assertTrue(loaded.minimize_to_tray)
+        self.assertEqual(len(loaded.profiles), 1)
+        self.assertEqual(loaded.profiles[0].name, "Gaming")
+        self.assertTrue(loaded.profiles[0].span_mode)
+        self.assertEqual(loaded.profiles[0].span_wallpaper_id, "111")
+        self.assertEqual(loaded.active_profile, "Gaming")
+        self.assertTrue(loaded.span_mode)
+        self.assertEqual(loaded.span_wallpaper_id, "111")
+        self.assertTrue(loaded.pause_on_battery)
+        self.assertTrue(loaded.pause_on_power_saver)
+        self.assertTrue(loaded.pause_on_gamemode)
+        self.assertEqual(loaded.pause_apps, ["blender", "obs"])
 
 
 if __name__ == "__main__":

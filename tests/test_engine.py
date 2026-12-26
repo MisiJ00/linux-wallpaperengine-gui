@@ -665,6 +665,53 @@ class AdvancedFlagsAndPauseTests(unittest.TestCase):
             controller._terminate_pids([3333])
         self.assertEqual(term_calls, [(3333, signal.SIGCONT), (3333, signal.SIGTERM)])
 
+    def test_monitor_geometry_parsing_across_backends(self) -> None:
+        from we_gui.engine import _detect_via_wlr_randr, _detect_via_xrandr
+
+        cosmic_out = (
+            "\x1b[1mDP-2\x1b[0m \x1b[1;32m(enabled)\x1b[0m\n"
+            "  Position: 0,0\n"
+            "  Modes:\n"
+            "    2560x1440 @ 165.000 Hz (current)\n"
+            "\x1b[1mDP-3\x1b[0m \x1b[1;32m(enabled)\x1b[0m\n"
+            "  Position: 2560,180\n"
+            "  Modes:\n"
+            "    1920x1080 @ 60.000 Hz (current)\n"
+        )
+        with (
+            patch("we_gui.engine.shutil.which", return_value="/usr/bin/cosmic-randr"),
+            patch("we_gui.engine.subprocess.check_output", return_value=cosmic_out),
+        ):
+            cmons = _detect_via_cosmic_randr()
+        self.assertEqual((cmons[0].x, cmons[0].y, cmons[0].width, cmons[0].height), (0, 0, 2560, 1440))
+        self.assertEqual((cmons[1].x, cmons[1].y, cmons[1].width, cmons[1].height), (2560, 180, 1920, 1080))
+
+        wlr_out = (
+            'DP-1 "LG"\n'
+            "  Enabled: yes\n"
+            "  Modes:\n"
+            "    3440x1440 px, 144.000 Hz (preferred, current)\n"
+            "  Position: -3440,0\n"
+        )
+        with (
+            patch("we_gui.engine.shutil.which", return_value="/usr/bin/wlr-randr"),
+            patch("we_gui.engine.subprocess.check_output", return_value=wlr_out),
+        ):
+            wmons = _detect_via_wlr_randr()
+        self.assertEqual((wmons[0].x, wmons[0].y, wmons[0].width, wmons[0].height), (-3440, 0, 3440, 1440))
+
+        xrandr_out = (
+            "DP-1 connected primary 2560x1440+0+0 (normal left inverted right) 597mm x 336mm\n"
+            "HDMI-1 connected 1920x1080+2560+0 (normal left inverted right) 527mm x 296mm\n"
+        )
+        with (
+            patch("we_gui.engine.shutil.which", return_value="/usr/bin/xrandr"),
+            patch("we_gui.engine.subprocess.check_output", return_value=xrandr_out),
+        ):
+            xmons = _detect_via_xrandr()
+        self.assertEqual((xmons[0].width, xmons[0].height, xmons[0].x, xmons[0].y), (2560, 1440, 0, 0))
+        self.assertEqual((xmons[1].width, xmons[1].height, xmons[1].x, xmons[1].y), (1920, 1080, 2560, 0))
+
 
 if __name__ == "__main__":
     unittest.main()

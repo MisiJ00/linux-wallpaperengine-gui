@@ -70,6 +70,10 @@ class Monitor:
     name: str
     description: str = ""
     is_primary: bool = False
+    x: int = 0
+    y: int = 0
+    width: int = 0
+    height: int = 0
 
 
 @dataclass
@@ -101,6 +105,18 @@ class Playlist:
 
 
 @dataclass
+class Profile:
+    """Named multi-monitor wallpaper preset."""
+
+    name: str
+    wallpapers: dict[str, str] = field(default_factory=dict)  # monitor -> wallpaper_id
+    audio_monitor: str = ""
+    active_playlists: dict[str, str] = field(default_factory=dict)  # monitor -> playlist name
+    span_mode: bool = False
+    span_wallpaper_id: str = ""
+
+
+@dataclass
 class AppConfig:
     """Persisted user configuration."""
 
@@ -116,6 +132,14 @@ class AppConfig:
     playlists: list[Playlist] = field(default_factory=list)
     active_playlists: dict[str, str] = field(default_factory=dict)  # monitor -> playlist name
     minimize_to_tray: bool = False
+    profiles: list[Profile] = field(default_factory=list)
+    active_profile: str = ""
+    span_mode: bool = False
+    span_wallpaper_id: str = ""
+    pause_on_battery: bool = False
+    pause_on_power_saver: bool = False
+    pause_on_gamemode: bool = False
+    pause_apps: list[str] = field(default_factory=list)
 
     def effective_settings(self, wallpaper_id: str | None = None) -> WallpaperSettings:
         if wallpaper_id and wallpaper_id in self.wallpaper_settings:

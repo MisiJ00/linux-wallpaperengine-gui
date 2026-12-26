@@ -32,6 +32,9 @@ _OBJECT_ID_RE = re.compile(r'object\.id\s*=\s*"(\d+)"')
 _SINK_INPUT_BIN_RE = re.compile(r'application\.process\.binary\s*=\s*"([^"]+)"')
 _SINK_INPUT_APP_RE = re.compile(r'application\.name\s*=\s*"([^"]+)"')
 _SINK_INPUT_NODE_RE = re.compile(r'node\.name\s*=\s*"([^"]+)"')
+_POSITION_RE = re.compile(r"^\s*Position:\s*(-?\d+)\s*,\s*(-?\d+)", re.IGNORECASE)
+_MODE_RES_RE = re.compile(r"^\s*(\d+)x(\d+)\b.*\(.*current.*\)", re.IGNORECASE)
+_XRANDR_GEOM_RE = re.compile(r"\b(\d+)x(\d+)\+(-?\d+)\+(-?\d+)\b")
 _SCREEN_ROOT_RE = re.compile(r"--screen-root\s+(\S+)")
 
 FALLBACK_BINARY_PATHS: tuple[Path, ...] = (
@@ -89,16 +92,51 @@ def _detect_via_cosmic_randr() -> list[Monitor]:
         return []
 
     monitors: list[Monitor] = []
+    current: dict[str, object] | None = None
+
+    def flush() -> None:
+        if current is None:
+            return
+        monitors.append(
+            Monitor(
+                name=str(current["name"]),
+                description=str(current["desc"]),
+                is_primary=len(monitors) == 0,
+                x=int(current["x"]),  # type: ignore[arg-type]
+                y=int(current["y"]),  # type: ignore[arg-type]
+                width=int(current["w"]),  # type: ignore[arg-type]
+                height=int(current["h"]),  # type: ignore[arg-type]
+            )
+        )
+
     for raw_line in out.splitlines():
         line = _strip_ansi(raw_line)
         if line and not line[0].isspace():
+            flush()
+            current = None
             if "(disabled)" in line.lower():
                 continue
             parts = line.split()
             if parts:
-                name = parts[0]
-                desc = " ".join(parts[1:]).strip("()")
-                monitors.append(Monitor(name=name, description=desc, is_primary=len(monitors) == 0))
+                current = {
+                    "name": parts[0],
+                    "desc": " ".join(parts[1:]).strip("()"),
+                    "x": 0,
+                    "y": 0,
+                    "w": 0,
+                    "h": 0,
+                }
+        elif current is not None:
+            m_pos = _POSITION_RE.match(line)
+            if m_pos:
+                current["x"] = int(m_pos.group(1))
+                current["y"] = int(m_pos.group(2))
+            else:
+                m_mode = _MODE_RES_RE.match(line)
+                if m_mode:
+                    current["w"] = int(m_mode.group(1))
+                    current["h"] = int(m_mode.group(2))
+    flush()
     return monitors
 
 
@@ -111,13 +149,48 @@ def _detect_via_wlr_randr() -> list[Monitor]:
         return []
 
     monitors: list[Monitor] = []
+    current: dict[str, object] | None = None
+
+    def flush() -> None:
+        if current is None:
+            return
+        monitors.append(
+            Monitor(
+                name=str(current["name"]),
+                description=str(current["desc"]),
+                is_primary=len(monitors) == 0,
+                x=int(current["x"]),  # type: ignore[arg-type]
+                y=int(current["y"]),  # type: ignore[arg-type]
+                width=int(current["w"]),  # type: ignore[arg-type]
+                height=int(current["h"]),  # type: ignore[arg-type]
+            )
+        )
+
     for line in out.splitlines():
         if line and not line[0].isspace():
+            flush()
+            current = None
             parts = line.split()
             if parts:
-                name = parts[0]
-                desc = " ".join(parts[1:]).strip('"')
-                monitors.append(Monitor(name=name, description=desc, is_primary=len(monitors) == 0))
+                current = {
+                    "name": parts[0],
+                    "desc": " ".join(parts[1:]).strip('"'),
+                    "x": 0,
+                    "y": 0,
+                    "w": 0,
+                    "h": 0,
+                }
+        elif current is not None:
+            m_pos = _POSITION_RE.match(line)
+            if m_pos:
+                current["x"] = int(m_pos.group(1))
+                current["y"] = int(m_pos.group(2))
+            else:
+                m_mode = _MODE_RES_RE.match(line)
+                if m_mode:
+                    current["w"] = int(m_mode.group(1))
+                    current["h"] = int(m_mode.group(2))
+    flush()
     return monitors
 
 
@@ -135,7 +208,14 @@ def _detect_via_xrandr() -> list[Monitor]:
             parts = line.split()
             name = parts[0]
             is_primary = "primary" in parts
-            monitors.append(Monitor(name=name, is_primary=is_primary))
+            w = h = x = y = 0
+            m_geom = _XRANDR_GEOM_RE.search(line)
+            if m_geom:
+                w = int(m_geom.group(1))
+                h = int(m_geom.group(2))
+                x = int(m_geom.group(3))
+                y = int(m_geom.group(4))
+            monitors.append(Monitor(name=name, is_primary=is_primary, x=x, y=y, width=w, height=h))
     return monitors
 
 
