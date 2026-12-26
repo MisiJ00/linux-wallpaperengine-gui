@@ -18,8 +18,15 @@ from .. import APP_NAME  # noqa: E402
 from ..autostart import is_autostart_enabled, set_autostart  # noqa: E402
 from ..config import load_config, save_config  # noqa: E402
 from ..engine import WallpaperEngineController, detect_monitors  # noqa: E402
-from ..models import AppConfig, Monitor, ScalingMode, Wallpaper, WallpaperSettings  # noqa: E402
-from ..scanner import scan_wallpapers  # noqa: E402
+from ..models import (  # noqa: E402
+    AppConfig,
+    Monitor,
+    ScalingMode,
+    Wallpaper,
+    WallpaperProperty,
+    WallpaperSettings,
+)
+from ..scanner import load_wallpaper_properties, scan_wallpapers  # noqa: E402
 from .setup_assistant import SetupAssistantDialog  # noqa: E402
 from .wallpaper_card import WallpaperCard, shutdown_thumbnail_loader  # noqa: E402
 
@@ -50,10 +57,13 @@ class MainWindow(Adw.ApplicationWindow):
         self._engine_running: bool = False
         self._syncing_settings_ui: bool = False
         self._volume_debounce_id: int = 0
+        self._prop_debounce_id: int = 0
         self._apply_seq: int = 0
         self._fps_buttons: dict[int, Gtk.ToggleButton] = {}
         self._scaling_buttons: dict[ScalingMode, Gtk.ToggleButton] = {}
         self._inspector_wp_id: str | None = None
+        self._rendered_props_wp_id: str | None = None
+        self._props_cache: dict[str, list[WallpaperProperty]] = {}
 
         self._build_ui()
         self._setup_shortcuts()
@@ -425,6 +435,20 @@ class MainWindow(Adw.ApplicationWindow):
 
         root.append(perf_group)
 
+        # Group 2b: Wallpaper-specific properties (from project.json, passed via --set-property)
+        self._props_group = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self._props_group.add_css_class("inspector-group")
+        self._props_group.set_visible(False)
+
+        props_heading = Gtk.Label(label="Wallpaper properties")
+        props_heading.add_css_class("inspector-section-title")
+        props_heading.set_xalign(0)
+        self._props_group.append(props_heading)
+
+        self._props_list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self._props_group.append(self._props_list_box)
+        root.append(self._props_group)
+
         # Group 3: Session (Autostart & last-state restoration)
         session_group = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         session_group.add_css_class("inspector-group")
@@ -712,7 +736,8 @@ class MainWindow(Adw.ApplicationWindow):
         active_id = self._active_wallpaper_for(self._selected_monitor)
         if active_id:
             if active_id not in self._config.wallpaper_settings:
-                self._config.wallpaper_settings[active_id] = replace(self._config.default_settings)
+                d = self._config.default_settings
+                self._config.wallpaper_settings[active_id] = replace(d, properties=dict(d.properties))
             return self._config.wallpaper_settings[active_id]
         return self._config.default_settings
 
@@ -811,8 +836,187 @@ class MainWindow(Adw.ApplicationWindow):
             self._fullscreen_pause_switch.set_active(not cfg.no_fullscreen_pause)
             self._automute_switch.set_active(not cfg.no_automute)
             self._autostart_switch.set_active(is_autostart_enabled())
+            self._sync_wallpaper_properties_ui(active_wp, cfg)
         finally:
             self._syncing_settings_ui = False
+
+    def _sync_wallpaper_properties_ui(
+        self, wp: Wallpaper | None, cfg: WallpaperSettings, *, force: bool = False
+    ) -> None:
+        wp_id = wp.id if wp else None
+        if not force and wp_id == self._rendered_props_wp_id:
+            return
+        self._rendered_props_wp_id = wp_id
+
+        while (child := self._props_list_box.get_first_child()) is not None:
+            self._props_list_box.remove(child)
+
+        if wp is None:
+            self._props_group.set_visible(False)
+            return
+
+        if wp.id not in self._props_cache:
+            self._props_cache[wp.id] = load_wallpaper_properties(wp.path)
+        props = self._props_cache[wp.id]
+
+        if not props:
+            self._props_group.set_visible(False)
+            return
+
+        self._props_group.set_visible(True)
+        for prop in props[:20]:
+            current_val = cfg.properties.get(prop.key, prop.default)
+            self._props_list_box.append(self._build_property_widget(prop, current_val))
+
+    def _build_property_widget(self, prop: WallpaperProperty, current_val: str) -> Gtk.Widget:
+        if prop.prop_type == "bool":
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            lbl = Gtk.Label(label=prop.label)
+            lbl.add_css_class("settings-label")
+            lbl.set_xalign(0)
+            lbl.set_hexpand(True)
+            lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            sw = Gtk.Switch()
+            sw.set_valign(Gtk.Align.CENTER)
+            sw.set_active(current_val.lower() in ("1", "true"))
+            sw.connect("notify::active", self._on_prop_bool_toggled, prop.key)
+            row.append(lbl)
+            row.append(sw)
+            return row
+
+        if prop.prop_type == "slider":
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            lbl = Gtk.Label(label=prop.label)
+            lbl.add_css_class("settings-label")
+            lbl.set_xalign(0)
+            lbl.set_hexpand(True)
+            lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            try:
+                num = float(current_val)
+            except ValueError:
+                num = prop.min_val
+            val_lbl = Gtk.Label(label=f"{num:g}")
+            val_lbl.add_css_class("settings-value")
+            hdr.append(lbl)
+            hdr.append(val_lbl)
+            box.append(hdr)
+
+            scale = Gtk.Scale.new_with_range(
+                Gtk.Orientation.HORIZONTAL, prop.min_val, prop.max_val, prop.step
+            )
+            scale.set_draw_value(False)
+            scale.set_value(max(prop.min_val, min(prop.max_val, num)))
+            scale.connect("value-changed", self._on_prop_slider_changed, prop.key, val_lbl)
+            box.append(scale)
+            return box
+
+        if prop.prop_type == "combo":
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            lbl = Gtk.Label(label=prop.label)
+            lbl.add_css_class("settings-label")
+            lbl.set_xalign(0)
+            lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            box.append(lbl)
+
+            labels = [opt_lbl for opt_lbl, _ in prop.options]
+            values = [opt_val for _, opt_val in prop.options]
+            dd = Gtk.DropDown.new_from_strings(labels)
+            dd.set_hexpand(True)
+            selected_idx = values.index(current_val) if current_val in values else 0
+            dd.set_selected(selected_idx)
+            dd.connect("notify::selected", self._on_prop_combo_changed, prop.key, values)
+            box.append(dd)
+            return box
+
+        if prop.prop_type == "color":
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            lbl = Gtk.Label(label=prop.label)
+            lbl.add_css_class("settings-label")
+            lbl.set_xalign(0)
+            lbl.set_hexpand(True)
+            lbl.set_ellipsize(Pango.EllipsizeMode.END)
+
+            color_dialog = Gtk.ColorDialog(with_alpha=False)
+            color_btn = Gtk.ColorDialogButton(dialog=color_dialog)
+            rgba = Gdk.RGBA()
+            parts = current_val.replace(",", " ").split()
+            try:
+                rgba.red = max(0.0, min(1.0, float(parts[0])))
+                rgba.green = max(0.0, min(1.0, float(parts[1])))
+                rgba.blue = max(0.0, min(1.0, float(parts[2])))
+            except (IndexError, ValueError):
+                rgba.red, rgba.green, rgba.blue = 0.0, 0.0, 0.0
+            rgba.alpha = 1.0
+            color_btn.set_rgba(rgba)
+            color_btn.connect("notify::rgba", self._on_prop_color_changed, prop.key)
+            row.append(lbl)
+            row.append(color_btn)
+            return row
+
+        # text property
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        lbl = Gtk.Label(label=prop.label)
+        lbl.add_css_class("settings-label")
+        lbl.set_xalign(0)
+        lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        entry = Gtk.Entry()
+        entry.set_text(current_val)
+        entry.connect("activate", self._on_prop_text_activated, prop.key)
+        box.append(lbl)
+        box.append(entry)
+        return box
+
+    def _set_wallpaper_property(self, key: str, value: str, *, debounce: bool = False) -> None:
+        if self._syncing_settings_ui:
+            return
+        target = self._target_settings_object()
+        if target.properties.get(key) == value:
+            return
+        target.properties[key] = value
+        save_config(self._config)
+        self._reset_override_btn.set_visible(
+            bool(self._active_wallpaper_for(self._selected_monitor))
+        )
+        if debounce:
+            if self._prop_debounce_id:
+                GLib.source_remove(self._prop_debounce_id)
+            self._prop_debounce_id = GLib.timeout_add(260, self._flush_prop_change)
+        else:
+            self._reapply_running_with_current_settings()
+
+    def _flush_prop_change(self) -> bool:
+        self._prop_debounce_id = 0
+        self._reapply_running_with_current_settings()
+        return False
+
+    def _on_prop_bool_toggled(self, switch: Gtk.Switch, _pspec: object, key: str) -> None:
+        self._set_wallpaper_property(key, "1" if switch.get_active() else "0")
+
+    def _on_prop_slider_changed(
+        self, scale: Gtk.Scale, key: str, val_lbl: Gtk.Label
+    ) -> None:
+        val = scale.get_value()
+        formatted = f"{val:.2f}".rstrip("0").rstrip(".") if "." in f"{val:.2f}" else f"{val:g}"
+        val_lbl.set_label(formatted)
+        self._set_wallpaper_property(key, formatted, debounce=True)
+
+    def _on_prop_combo_changed(
+        self, dd: Gtk.DropDown, _pspec: object, key: str, values: list[str]
+    ) -> None:
+        idx = dd.get_selected()
+        if 0 <= idx < len(values):
+            self._set_wallpaper_property(key, values[idx])
+
+    def _on_prop_color_changed(
+        self, color_btn: Gtk.ColorDialogButton, _pspec: object, key: str
+    ) -> None:
+        rgba = color_btn.get_rgba()
+        formatted = f"{rgba.red:.3f} {rgba.green:.3f} {rgba.blue:.3f}"
+        self._set_wallpaper_property(key, formatted)
+
+    def _on_prop_text_activated(self, entry: Gtk.Entry, key: str) -> None:
+        self._set_wallpaper_property(key, entry.get_text())
 
     def _settings_map_for(self, assignments: dict[str, Wallpaper]) -> dict[str, WallpaperSettings]:
         return {
@@ -923,6 +1127,7 @@ class MainWindow(Adw.ApplicationWindow):
         if prev is None:
             return
         save_config(self._config)
+        self._rendered_props_wp_id = None
         self._sync_settings_ui()
         if self._engine_running:
             defaults = self._config.default_settings
@@ -957,7 +1162,8 @@ class MainWindow(Adw.ApplicationWindow):
                 if live_fields
                 else True
             )
-            if not (audio_ok and live_ok):
+            props_changed = prev.properties != defaults.properties
+            if not (audio_ok and live_ok) or props_changed:
                 self._reapply_running_with_current_settings()
         self._show_toast("Reset to default settings")
 

@@ -8,6 +8,22 @@ from typing import Literal
 
 WallpaperType = Literal["scene", "video", "web", "application", "unknown"]
 ScalingMode = Literal["default", "fill", "fit", "stretch"]
+PropertyType = Literal["bool", "slider", "combo", "color", "text"]
+
+
+@dataclass(frozen=True)
+class WallpaperProperty:
+    """Interactive wallpaper property declared in project.json."""
+
+    key: str
+    label: str
+    prop_type: PropertyType
+    default: str
+    order: int = 0
+    min_val: float = 0.0
+    max_val: float = 100.0
+    step: float = 1.0
+    options: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -62,6 +78,7 @@ class WallpaperSettings:
     no_fullscreen_pause: bool = False
     no_automute: bool = True
     scaling: ScalingMode = "default"
+    properties: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass

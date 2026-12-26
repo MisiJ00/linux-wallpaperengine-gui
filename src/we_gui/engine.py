@@ -763,6 +763,9 @@ class WallpaperEngineController:
             if cfg.scaling != "default":
                 cmd.extend(["--scaling", cfg.scaling])
 
+        for prop_key, prop_val in sorted(cfg.properties.items()):
+            cmd.extend(["--set-property", f"{prop_key}={prop_val}"])
+
         return cmd
 
     def apply(
@@ -820,6 +823,7 @@ class WallpaperEngineController:
                     no_fullscreen_pause=mon_cfg.no_fullscreen_pause,
                     no_automute=mon_cfg.no_automute,
                     scaling=mon_cfg.scaling,
+                    properties=dict(mon_cfg.properties),
                 )
                 cmd = self.build_command(wallpaper, monitor, launch_cfg)
                 last_cmd = cmd
@@ -894,6 +898,7 @@ class WallpaperEngineController:
             no_fullscreen_pause=settings.no_fullscreen_pause,
             no_automute=settings.no_automute,
             scaling=settings.scaling,
+            properties=dict(settings.properties),
         )
         cmd = self.build_command(wallpaper, monitor, launch_cfg)
         old_pids = self.get_monitor_pids(monitor)

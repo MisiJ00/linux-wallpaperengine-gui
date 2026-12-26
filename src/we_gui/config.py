@@ -24,6 +24,11 @@ def _parse_settings(raw: dict[str, object]) -> WallpaperSettings:
     scaling = str(raw.get("scaling", "default"))
     if scaling not in ("default", "fill", "fit", "stretch"):
         scaling = "default"
+    props_raw = raw.get("properties", {})
+    props: dict[str, str] = {}
+    if isinstance(props_raw, dict):
+        for k, v in props_raw.items():
+            props[str(k)] = str(v)
     return WallpaperSettings(
         silent=bool(raw.get("silent", True)),
         volume=max(0, min(100, int(raw.get("volume", 50)))),
@@ -31,6 +36,7 @@ def _parse_settings(raw: dict[str, object]) -> WallpaperSettings:
         no_fullscreen_pause=bool(raw.get("no_fullscreen_pause", False)),
         no_automute=bool(raw.get("no_automute", True)),
         scaling=scaling,  # type: ignore[arg-type]
+        properties=props,
     )
 
 

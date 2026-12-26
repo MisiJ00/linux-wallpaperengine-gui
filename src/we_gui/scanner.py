@@ -6,7 +6,7 @@ import json
 import re
 from pathlib import Path
 
-from .models import Wallpaper, WallpaperType
+from .models import PropertyType, Wallpaper, WallpaperProperty, WallpaperType
 
 WORKSHOP_APP_ID = "431960"
 
@@ -21,6 +21,7 @@ DEFAULT_STEAM_WORKSHOP_DIRS: tuple[Path, ...] = tuple(
 )
 
 _VDF_PATH_RE = re.compile(r'"path"\s+"([^"]+)"')
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
 
 PREVIEW_CANDIDATES = (
     "preview.jpg",
@@ -143,3 +144,136 @@ def scan_wallpapers(custom_dirs: list[str] | None = None) -> list[Wallpaper]:
                 wallpapers_by_id[wp.id] = wp
 
     return sorted(wallpapers_by_id.values(), key=lambda w: w.title.lower())
+
+
+def _resolve_localized_text(
+    raw_text: str | None,
+    fallback_key: str,
+    localization: dict[str, str],
+) -> str:
+    text = (raw_text or "").strip()
+    if text in localization:
+        text = localization[text]
+    text = _HTML_TAG_RE.sub("", text).strip()
+    if not text or text.startswith("ui_"):
+        if text == "ui_browse_properties_scheme_color":
+            return "Scheme color"
+        pretty = fallback_key.replace("_", " ").strip()
+        return pretty[0].upper() + pretty[1:] if pretty else fallback_key
+    return text
+
+
+def load_wallpaper_properties(folder: Path) -> list[WallpaperProperty]:
+    """Load interactive wallpaper properties from a wallpaper's project.json."""
+    project_file = folder / "project.json"
+    if not project_file.is_file():
+        return []
+    try:
+        data = json.loads(project_file.read_text(encoding="utf-8", errors="ignore"))
+    except Exception:
+        return []
+    if not isinstance(data, dict):
+        return []
+
+    general = data.get("general")
+    if not isinstance(general, dict):
+        return []
+
+    raw_props = general.get("properties")
+    if not isinstance(raw_props, dict):
+        return []
+
+    localization: dict[str, str] = {}
+    raw_loc = general.get("localization")
+    if isinstance(raw_loc, dict):
+        for lang in ("en-us", "en", "de-de"):
+            table = raw_loc.get(lang)
+            if isinstance(table, dict):
+                localization = {str(k): str(v) for k, v in table.items()}
+                break
+
+    result: list[WallpaperProperty] = []
+    for key, spec in raw_props.items():
+        if not isinstance(spec, dict):
+            continue
+        raw_type = str(spec.get("type") or "").strip().lower()
+        if raw_type not in ("bool", "slider", "combo", "color", "text"):
+            continue
+        if raw_type == "text" and "value" not in spec:
+            continue
+
+        prop_type: PropertyType = raw_type  # type: ignore[assignment]
+        label = _resolve_localized_text(spec.get("text"), str(key), localization)
+        order = int(spec.get("order", 0)) if isinstance(spec.get("order"), (int, float)) else 0
+        raw_val = spec.get("value")
+
+        if prop_type == "bool":
+            default_str = "1" if bool(raw_val) and str(raw_val).lower() not in ("0", "false") else "0"
+            result.append(
+                WallpaperProperty(
+                    key=str(key), label=label, prop_type="bool", default=default_str, order=order
+                )
+            )
+        elif prop_type == "slider":
+            min_v = float(spec.get("min", 0.0))
+            max_v = float(spec.get("max", 100.0))
+            if max_v <= min_v:
+                max_v = min_v + 100.0
+            step_v = float(spec.get("step", 0.0) or 0.0)
+            if step_v <= 0:
+                step_v = 0.05 if (max_v - min_v) <= 5.0 else 1.0
+            try:
+                val_num = float(raw_val) if raw_val is not None else min_v
+            except (TypeError, ValueError):
+                val_num = min_v
+            default_str = f"{val_num:g}"
+            result.append(
+                WallpaperProperty(
+                    key=str(key),
+                    label=label,
+                    prop_type="slider",
+                    default=default_str,
+                    order=order,
+                    min_val=min_v,
+                    max_val=max_v,
+                    step=step_v,
+                )
+            )
+        elif prop_type == "combo":
+            raw_opts = spec.get("options")
+            options: list[tuple[str, str]] = []
+            if isinstance(raw_opts, list):
+                for opt in raw_opts:
+                    if isinstance(opt, dict) and "value" in opt:
+                        opt_val = str(opt["value"])
+                        opt_lbl = _resolve_localized_text(opt.get("label"), opt_val, localization)
+                        options.append((opt_lbl, opt_val))
+            if not options:
+                continue
+            default_str = str(raw_val) if raw_val is not None else options[0][1]
+            result.append(
+                WallpaperProperty(
+                    key=str(key),
+                    label=label,
+                    prop_type="combo",
+                    default=default_str,
+                    order=order,
+                    options=tuple(options),
+                )
+            )
+        elif prop_type == "color":
+            default_str = str(raw_val).strip() if raw_val is not None else "0 0 0"
+            result.append(
+                WallpaperProperty(
+                    key=str(key), label=label, prop_type="color", default=default_str, order=order
+                )
+            )
+        elif prop_type == "text":
+            default_str = str(raw_val) if raw_val is not None else ""
+            result.append(
+                WallpaperProperty(
+                    key=str(key), label=label, prop_type="text", default=default_str, order=order
+                )
+            )
+
+    return sorted(result, key=lambda p: (p.order, p.key.lower()))

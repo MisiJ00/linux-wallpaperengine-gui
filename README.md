@@ -89,11 +89,12 @@ Uninstall later:
 ./uninstall.sh
 ```
 
-### Flatpak Manifest
+### Flatpak & AUR Packaging
 
-A Flatpak manifest and AppStream metadata are included for packaging:
-- [packaging/flatpak/io.github.linux_wallpaperengine_gui.yml](packaging/flatpak/io.github.linux_wallpaperengine_gui.yml)
-- [data/io.github.linux_wallpaperengine_gui.metainfo.xml](data/io.github.linux_wallpaperengine_gui.metainfo.xml)
+- **Arch Linux (AUR `PKGBUILD`):** [packaging/aur/PKGBUILD](packaging/aur/PKGBUILD) (`linux-wallpaperengine-gui-git`)
+- **Flatpak Manifest & AppStream Metadata:**
+  - [packaging/flatpak/io.github.linux_wallpaperengine_gui.yml](packaging/flatpak/io.github.linux_wallpaperengine_gui.yml)
+  - [data/io.github.linux_wallpaperengine_gui.metainfo.xml](data/io.github.linux_wallpaperengine_gui.metainfo.xml)
 
 ---
 
@@ -123,22 +124,24 @@ A Flatpak manifest and AppStream metadata are included for packaging:
 - [x] **Milestone 5:** Built-in Setup Assistant, Flatpak manifest, and AppStream metadata
 
 ### Planned (`v0.3.0+`)
-- [ ] **Wallpaper-specific properties** (`--list-properties` / `--set-property`) in the right inspector
+- [x] **Wallpaper-specific properties** (`--set-property` from `project.json`) in the right inspector
 - [ ] **Playlists & timed rotation**
 - [ ] **Optional system tray icon** for quick mute/switch/stop
 - [ ] **In-app Steam Workshop discovery** with 1-click Steam open & automatic download watching
 
 ---
 
-## Development & Testing
+## Development, Changelog & Contributing
 
-Run the full unit test suite (34 tests):
+Run the full unit test suite:
 
 ```bash
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
 
-See [AGENTS.md](AGENTS.md) for detailed architecture invariants, UI guidelines, and headless GTK4/CSS validation commands.
+- [CHANGELOG.md](CHANGELOG.md) — Release history
+- [CONTRIBUTING.md](CONTRIBUTING.md) — How to contribute
+- [AGENTS.md](AGENTS.md) — Architecture invariants & developer/agent handoff guide
 
 ## License
 

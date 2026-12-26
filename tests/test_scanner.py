@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from we_gui.scanner import (
     _parse_libraryfolders_vdf,
+    load_wallpaper_properties,
     parse_wallpaper_folder,
     scan_wallpapers,
 )
@@ -85,6 +86,62 @@ class ScannerTests(unittest.TestCase):
                 dirs,
                 [Path("/mnt/games/SteamLibrary/steamapps/workshop/content/431960")],
             )
+
+    def test_load_wallpaper_properties(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "999"
+            folder.mkdir()
+            (folder / "project.json").write_text(
+                json.dumps(
+                    {
+                        "title": "Prop Test",
+                        "type": "scene",
+                        "general": {
+                            "localization": {
+                                "en-us": {"ui_mode": "Render Mode", "ui_opt_a": "Fast"}
+                            },
+                            "properties": {
+                                "schemecolor": {
+                                    "type": "color",
+                                    "text": "ui_browse_properties_scheme_color",
+                                    "value": "0.1 0.2 0.3",
+                                    "order": 1,
+                                },
+                                "speed": {
+                                    "type": "slider",
+                                    "text": "Speed",
+                                    "min": 0,
+                                    "max": 2,
+                                    "value": 1.5,
+                                    "order": 2,
+                                },
+                                "glow": {
+                                    "type": "bool",
+                                    "text": "Enable Glow",
+                                    "value": True,
+                                    "order": 3,
+                                },
+                                "mode": {
+                                    "type": "combo",
+                                    "text": "ui_mode",
+                                    "value": "1",
+                                    "order": 4,
+                                    "options": [{"label": "ui_opt_a", "value": "1"}],
+                                },
+                            },
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            props = load_wallpaper_properties(folder)
+
+        self.assertEqual([p.key for p in props], ["schemecolor", "speed", "glow", "mode"])
+        self.assertEqual(props[0].label, "Scheme color")
+        self.assertEqual(props[1].default, "1.5")
+        self.assertEqual(props[2].default, "1")
+        self.assertEqual(props[3].label, "Render Mode")
+        self.assertEqual(props[3].options, (("Fast", "1"),))
 
 
 if __name__ == "__main__":

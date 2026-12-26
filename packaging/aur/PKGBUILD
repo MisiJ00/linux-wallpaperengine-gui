@@ -1,0 +1,56 @@
+# Maintainer: Mustafa <https://github.com/MisiJ00>
+pkgname=linux-wallpaperengine-gui-git
+pkgver=0.2.0.r0.g0000000
+pkgrel=1
+pkgdesc="Native GTK4/Libadwaita GUI manager for linux-wallpaperengine on Wayland and X11"
+arch=('any')
+url="https://github.com/MisiJ00/linux-wallpaperengine-gui"
+license=('MIT')
+depends=(
+    'python'
+    'python-gobject'
+    'gtk4'
+    'libadwaita'
+    'linux-wallpaperengine'
+)
+optdepends=(
+    'libpulse: zero-restart live audio control and per-display audio routing via pactl'
+    'wlr-randr: display detection on wlroots Wayland compositors'
+    'xorg-xrandr: display detection on X11'
+)
+makedepends=('git')
+provides=('linux-wallpaperengine-gui')
+conflicts=('linux-wallpaperengine-gui')
+source=("git+${url}.git")
+sha256sums=('SKIP')
+
+pkgver() {
+    cd "${srcdir}/linux-wallpaperengine-gui"
+    git describe --long --tags --abbrev=7 2>/dev/null | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g' ||
+        printf "0.2.0.r%s.g%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+package() {
+    cd "${srcdir}/linux-wallpaperengine-gui"
+
+    install -dm755 "${pkgdir}/usr/share/linux-wallpaperengine-gui"
+    cp -r src "${pkgdir}/usr/share/linux-wallpaperengine-gui/src"
+    find "${pkgdir}/usr/share/linux-wallpaperengine-gui/src" -type d -name "__pycache__" -exec rm -rf {} +
+
+    install -dm755 "${pkgdir}/usr/bin"
+    cat > "${pkgdir}/usr/bin/linux-wallpaperengine-gui" <<'EOF'
+#!/usr/bin/env bash
+export PYTHONPATH="/usr/share/linux-wallpaperengine-gui/src${PYTHONPATH:+:$PYTHONPATH}"
+exec /usr/bin/python3 -m we_gui.main "$@"
+EOF
+    chmod 755 "${pkgdir}/usr/bin/linux-wallpaperengine-gui"
+
+    install -Dm644 data/linux-wallpaperengine-gui.desktop \
+        "${pkgdir}/usr/share/applications/io.github.linux_wallpaperengine_gui.desktop"
+    install -Dm644 data/icons/linux-wallpaperengine-gui.svg \
+        "${pkgdir}/usr/share/icons/hicolor/scalable/apps/linux-wallpaperengine-gui.svg"
+    install -Dm644 data/io.github.linux_wallpaperengine_gui.metainfo.xml \
+        "${pkgdir}/usr/share/metainfo/io.github.linux_wallpaperengine_gui.metainfo.xml"
+    install -Dm644 LICENSE \
+        "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

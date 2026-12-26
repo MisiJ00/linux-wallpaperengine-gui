@@ -169,6 +169,19 @@ class CommandBuilderTests(unittest.TestCase):
             ],
         )
 
+    def test_build_command_includes_set_property_flags(self) -> None:
+        wp = Wallpaper(id="111", title="One", wallpaper_type="scene", path=Path("/ws/111"))
+        controller = WallpaperEngineController()
+        cfg = WallpaperSettings(silent=True, properties={"glow": "1", "speed": "1.5"})
+        with patch.object(WallpaperEngineController, "binary", Path("/usr/local/bin/linux-wallpaperengine")):
+            cmd = controller.build_command(wp, "DP-2", cfg)
+
+        self.assertIn("--set-property", cmd)
+        self.assertEqual(
+            cmd[-4:],
+            ["--set-property", "glow=1", "--set-property", "speed=1.5"],
+        )
+
     def test_engine_proc_pattern_matches_engine_but_not_gui(self) -> None:
         pattern = re.compile(ENGINE_PROC_PATTERN)
         self.assertIsNotNone(
