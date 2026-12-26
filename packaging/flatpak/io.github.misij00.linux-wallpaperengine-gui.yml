@@ -130,14 +130,14 @@ modules:
       - -Dmanpage-build=disabled
       - -Dlua=disabled
       - -Dwayland=enabled
-      - -Dx11=enabled
+      - -Dx11=disabled
       - -Degl=enabled
-      - -Dvaapi=enabled
+      - -Dvaapi=auto
       - -Dvulkan=enabled
     sources:
       - type: archive
-        url: https://github.com/mpv-player/mpv/archive/refs/tags/v0.40.0.tar.gz
-        sha256: 10a0f4654f62140a6dd4d380dcf0bbdbdcf6e697556863dc499c296182f081a3
+        url: https://github.com/mpv-player/mpv/archive/refs/tags/v0.41.0.tar.gz
+        sha256: ee21092a5ee427353392360929dc64645c54479aefdb5babc5cfbb5fad626209
 
   - name: linux-wallpaperengine
     buildsystem: simple
@@ -146,7 +146,7 @@ modules:
     build-commands:
       - mkdir -p build/cef
       - mv cef-prebuilt/* build/cef/
-      - cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_INSTALL_PREFIX=/app/lib/linux-wallpaperengine -DBUILD_TESTING=OFF -DCEF_DISTRIBUTION_TYPE=minimal
+      - cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_PREFIX_PATH=/app -DCMAKE_INSTALL_PREFIX=/app/lib/linux-wallpaperengine -DBUILD_TESTING=OFF -DCEF_DISTRIBUTION_TYPE=minimal
       - cmake --build build -j$FLATPAK_BUILDER_N_JOBS
       - cmake --install build
       - mkdir -p /app/bin
