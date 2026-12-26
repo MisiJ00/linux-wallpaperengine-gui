@@ -48,7 +48,11 @@ from ..watcher import WorkshopWatcher, open_steam_workshop  # noqa: E402
 from .playlists_dialog import PlaylistsDialog  # noqa: E402
 from .profiles_dialog import ProfilesDialog  # noqa: E402
 from .setup_assistant import SetupAssistantDialog  # noqa: E402
-from .wallpaper_card import WallpaperCard, shutdown_thumbnail_loader  # noqa: E402
+from .wallpaper_card import (  # noqa: E402
+    CoverThumbnailPaintable,
+    WallpaperCard,
+    shutdown_thumbnail_loader,
+)
 
 
 _SORT_OPTIONS: tuple[tuple[SortMode, str], ...] = (
@@ -461,8 +465,10 @@ class MainWindow(Adw.ApplicationWindow):
 
         self._inspector_picture = Gtk.Picture()
         self._inspector_picture.set_size_request(252, 142)
-        self._inspector_picture.set_content_fit(Gtk.ContentFit.COVER)
+        self._inspector_picture.set_content_fit(Gtk.ContentFit.FILL)
         self._inspector_picture.set_can_shrink(True)
+        self._inspector_paintable = CoverThumbnailPaintable(252, 142)
+        self._inspector_picture.set_paintable(self._inspector_paintable)
         self._inspector_preview_overlay.set_child(self._inspector_picture)
 
         self._inspector_status_chip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
@@ -1378,7 +1384,7 @@ class MainWindow(Adw.ApplicationWindow):
 
         if wp is None or wp.preview_path is None:
             self._inspector_preview_overlay.set_visible(False)
-            self._inspector_picture.set_paintable(None)
+            self._inspector_paintable.set_texture(None)
             return
 
         self._inspector_preview_overlay.set_visible(True)
@@ -1396,7 +1402,7 @@ class MainWindow(Adw.ApplicationWindow):
 
     def _apply_inspector_pixbuf(self, wp_id: str | None, pixbuf: GdkPixbuf.Pixbuf) -> bool:
         if self._inspector_wp_id == wp_id:
-            self._inspector_picture.set_paintable(Gdk.Texture.new_for_pixbuf(pixbuf))
+            self._inspector_paintable.set_texture(Gdk.Texture.new_for_pixbuf(pixbuf))
         return False
 
     def _update_inspector_tags(self, wp: Wallpaper | None) -> None:

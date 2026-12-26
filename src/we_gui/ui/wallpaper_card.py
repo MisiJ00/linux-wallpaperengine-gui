@@ -10,8 +10,9 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("GdkPixbuf", "2.0")
+gi.require_version("Graphene", "1.0")
 
-from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, GdkPixbuf, GLib, GObject, Graphene, Gtk, Pango  # noqa: E402
 
 from ..models import Wallpaper  # noqa: E402
 
@@ -26,6 +27,55 @@ def shutdown_thumbnail_loader() -> None:
     """Cancel queued thumbnail jobs so the application exits immediately."""
     _SHUTDOWN_EVENT.set()
     _THUMBNAIL_EXECUTOR.shutdown(wait=False, cancel_futures=True)
+
+
+class CoverThumbnailPaintable(GObject.Object, Gdk.Paintable):
+    """Fixed-size cover-cropped paintable that prevents GTK FlowBox hover relayouts."""
+
+    def __init__(self, width: int, height: int) -> None:
+        super().__init__()
+        self._width = max(1, int(width))
+        self._height = max(1, int(height))
+        self._texture: Gdk.Texture | None = None
+
+    def set_texture(self, texture: Gdk.Texture | None) -> None:
+        self._texture = texture
+        self.invalidate_contents()
+
+    def do_get_flags(self) -> Gdk.PaintableFlags:
+        return Gdk.PaintableFlags.SIZE
+
+    def do_get_intrinsic_width(self) -> int:
+        return self._width
+
+    def do_get_intrinsic_height(self) -> int:
+        return self._height
+
+    def do_get_intrinsic_aspect_ratio(self) -> float:
+        return float(self._width) / float(self._height)
+
+    def do_snapshot(self, snapshot: Gtk.Snapshot, width: float, height: float) -> None:
+        tex = self._texture
+        if tex is None or width <= 0 or height <= 0:
+            return
+        tw = tex.get_intrinsic_width()
+        th = tex.get_intrinsic_height()
+        if tw <= 0 or th <= 0:
+            return
+        scale = max(width / tw, height / th)
+        draw_w = tw * scale
+        draw_h = th * scale
+        dx = (width - draw_w) / 2.0
+        dy = (height - draw_h) / 2.0
+
+        clip_rect = Graphene.Rect().init(0.0, 0.0, float(width), float(height))
+        offset = Graphene.Point().init(float(dx), float(dy))
+        snapshot.push_clip(clip_rect)
+        snapshot.save()
+        snapshot.translate(offset)
+        tex.snapshot(snapshot, draw_w, draw_h)
+        snapshot.restore()
+        snapshot.pop()
 
 
 class WallpaperCard(Gtk.Box):
@@ -62,8 +112,10 @@ class WallpaperCard(Gtk.Box):
 
         self._picture = Gtk.Picture()
         self._picture.set_size_request(CARD_WIDTH, PREVIEW_HEIGHT)
-        self._picture.set_content_fit(Gtk.ContentFit.COVER)
+        self._picture.set_content_fit(Gtk.ContentFit.FILL)
         self._picture.set_can_shrink(True)
+        self._paintable = CoverThumbnailPaintable(CARD_WIDTH, PREVIEW_HEIGHT)
+        self._picture.set_paintable(self._paintable)
 
         self._fallback_icon = Gtk.Image.new_from_icon_name("image-x-generic-symbolic")
         self._fallback_icon.set_pixel_size(32)
@@ -224,11 +276,18 @@ class WallpaperCard(Gtk.Box):
             return
         frame = self._gif_iter.get_pixbuf()
         if frame is not None:
-            scaled = frame.scale_simple(
-                CARD_WIDTH * 2, PREVIEW_HEIGHT * 2, GdkPixbuf.InterpType.BILINEAR
-            )
-            tex = Gdk.Texture.new_for_pixbuf(scaled if scaled is not None else frame)
-            self._picture.set_paintable(tex)
+            fw = frame.get_width()
+            fh = frame.get_height()
+            max_dim = CARD_WIDTH * 2
+            if fw > max_dim or fh > max_dim:
+                s = min(max_dim / max(1, fw), max_dim / max(1, fh))
+                new_w = max(1, round(fw * s))
+                new_h = max(1, round(fh * s))
+                scaled = frame.scale_simple(new_w, new_h, GdkPixbuf.InterpType.BILINEAR)
+                tex = Gdk.Texture.new_for_pixbuf(scaled if scaled is not None else frame)
+            else:
+                tex = Gdk.Texture.new_for_pixbuf(frame)
+            self._paintable.set_texture(tex)
             self._preview_stack.set_visible_child_name("image")
         delay = self._gif_iter.get_delay_time()
         if delay >= 0:
@@ -246,7 +305,7 @@ class WallpaperCard(Gtk.Box):
         self._hovered = False
         self._cancel_gif_timer()
         if not self._destroyed and self._static_texture is not None:
-            self._picture.set_paintable(self._static_texture)
+            self._paintable.set_texture(self._static_texture)
 
     def set_active(self, active: bool) -> None:
         self._active_chip.set_visible(active)
@@ -285,6 +344,6 @@ class WallpaperCard(Gtk.Box):
             texture = Gdk.Texture.new_for_pixbuf(pixbuf)
             self._static_texture = texture
             if not (self._hovered and self._gif_timer_id):
-                self._picture.set_paintable(texture)
+                self._paintable.set_texture(texture)
                 self._preview_stack.set_visible_child_name("image")
         return False
