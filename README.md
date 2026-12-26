@@ -72,14 +72,6 @@ A native **GTK4 / Libadwaita** desktop manager for [`Almamu/linux-wallpaperengin
 sudo dnf copr enable misij00/linux-wallpaperengine-gui && sudo dnf install linux-wallpaperengine-gui
 ```
 
-### Flatpak Bundle (GitHub Releases — includes bundled `linux-wallpaperengine`)
-
-Download `io.github.misij00.linux-wallpaperengine-gui.flatpak` from the [GitHub Releases](https://github.com/MisiJ00/linux-wallpaperengine-gui/releases) page (the bundle includes a prebuilt `linux-wallpaperengine` engine, so no separate C++ build is needed), then install:
-
-```bash
-flatpak install --user ./io.github.misij00.linux-wallpaperengine-gui.flatpak
-```
-
 ### Arch Linux (AUR)
 
 Build and install from the included AUR package definition ([packaging/aur/PKGBUILD](packaging/aur/PKGBUILD), `linux-wallpaperengine-gui-git`):
