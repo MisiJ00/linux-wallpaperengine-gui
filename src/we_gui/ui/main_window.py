@@ -32,10 +32,12 @@ from ..models import (  # noqa: E402
     WallpaperSettings,
 )
 from ..playlists import get_playlist, pick_next_wallpaper, toggle_wallpaper_in_playlist  # noqa: E402
+from ..profiles import get_profile, resolve_profile_assignments  # noqa: E402
 from ..scanner import get_workshop_dirs, load_wallpaper_properties, scan_wallpapers  # noqa: E402
 from ..tray import StatusNotifierTray  # noqa: E402
 from ..watcher import WorkshopWatcher, open_steam_workshop  # noqa: E402
 from .playlists_dialog import PlaylistsDialog  # noqa: E402
+from .profiles_dialog import ProfilesDialog  # noqa: E402
 from .setup_assistant import SetupAssistantDialog  # noqa: E402
 from .wallpaper_card import WallpaperCard, shutdown_thumbnail_loader  # noqa: E402
 
@@ -207,6 +209,11 @@ class MainWindow(Adw.ApplicationWindow):
         playlists_btn.set_tooltip_text("Playlists & rotation (Ctrl+L)")
         playlists_btn.connect("clicked", self._on_open_playlists_dialog)
         header.pack_start(playlists_btn)
+
+        profiles_btn = Gtk.Button(icon_name="user-bookmarks-symbolic")
+        profiles_btn.set_tooltip_text("Profiles & presets (Ctrl+Shift+P)")
+        profiles_btn.connect("clicked", self._on_open_profiles_dialog)
+        header.pack_start(profiles_btn)
 
         # Center: segmented multi-monitor switcher
         self._monitor_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
@@ -837,6 +844,7 @@ class MainWindow(Adw.ApplicationWindow):
             ("toggle-pause", ["<Control>p"], self._on_shortcut_pause),
             ("random-wallpaper", ["<Control><Shift>r"], self._on_random_wallpaper),
             ("open-playlists", ["<Control>l"], self._on_open_playlists_dialog),
+            ("open-profiles", ["<Control><Shift>p"], self._on_open_profiles_dialog),
             ("quit-app", ["<Control>q"], self._on_quit_app),
         ]
         for name, accels, callback in shortcuts:
@@ -2137,6 +2145,54 @@ class MainWindow(Adw.ApplicationWindow):
         if cb.get_active() != (wp_id in pl.wallpaper_ids):
             toggle_wallpaper_in_playlist(pl, wp_id)
             save_config(self._config)
+
+    def _on_open_profiles_dialog(self, *_args: object) -> None:
+        dialog = ProfilesDialog(
+            self,
+            self._config,
+            on_changed=lambda: save_config(self._config),
+            on_apply=lambda name: self._apply_profile_by_name(name, show_toast=False),
+        )
+        dialog.present()
+
+    def _apply_profile_by_name(self, name: str, *, show_toast: bool = True) -> tuple[bool, str]:
+        prof = get_profile(self._config, name)
+        if prof is None:
+            return False, f"Profile '{name}' not found"
+
+        connected = [m.name for m in self._monitors]
+        available_playlists = {pl.name for pl in self._config.playlists}
+        assignments, audio_mon, resolved_playlists, warnings = resolve_profile_assignments(
+            prof, connected, self._wallpapers_by_id, available_playlists
+        )
+        if not assignments:
+            msg = f"Profile '{name}' has no available wallpapers"
+            if warnings:
+                msg += f" ({warnings[0]})"
+            if show_toast:
+                self._show_toast(msg)
+            return False, msg
+
+        self._config.active_profile = prof.name
+        self._config.active_wallpapers = {m: w.id for m, w in assignments.items()}
+        self._config.audio_monitor = audio_mon
+        self._config.active_playlists = resolved_playlists
+        self._config.span_mode = prof.span_mode
+        self._config.span_wallpaper_id = prof.span_wallpaper_id
+        self._engine_running = True
+        save_config(self._config)
+        self._sync_playlist_timers()
+        self._sync_active_indicators()
+
+        msg = f"Applied profile {prof.name}"
+        if warnings:
+            msg += f" ({len(warnings)} skipped)"
+        self._apply_async(
+            assignments,
+            self._current_settings(),
+            toast_on_success=(msg if show_toast else None),
+        )
+        return True, msg
 
     def _on_open_setup_assistant(self, *_args: object) -> None:
         dialog = SetupAssistantDialog(self, self._config, self._on_setup_saved)
