@@ -8,6 +8,9 @@ from typing import Literal
 
 WallpaperType = Literal["scene", "video", "web", "application", "unknown"]
 ScalingMode = Literal["default", "fill", "fit", "stretch"]
+ClampMode = Literal["clamp", "border", "repeat"]
+SortMode = Literal["title_asc", "title_desc", "newest", "favorites"]
+PlaylistOrder = Literal["sequential", "random"]
 PropertyType = Literal["bool", "slider", "combo", "color", "text"]
 
 
@@ -38,6 +41,7 @@ class Wallpaper:
     description: str = ""
     tags: tuple[str, ...] = ()
     content_rating: str = ""
+    mtime: float = 0.0
 
     @property
     def display_type(self) -> str:
@@ -78,7 +82,22 @@ class WallpaperSettings:
     no_fullscreen_pause: bool = False
     no_automute: bool = True
     scaling: ScalingMode = "default"
+    clamp: ClampMode = "clamp"
+    disable_mouse: bool = False
+    disable_parallax: bool = False
+    disable_particles: bool = False
+    no_audio_processing: bool = False
     properties: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class Playlist:
+    """Named wallpaper rotation playlist."""
+
+    name: str
+    wallpaper_ids: list[str] = field(default_factory=list)
+    interval_minutes: int = 15
+    order: PlaylistOrder = "sequential"
 
 
 @dataclass
@@ -92,6 +111,11 @@ class AppConfig:
     default_settings: WallpaperSettings = field(default_factory=WallpaperSettings)
     wallpaper_settings: dict[str, WallpaperSettings] = field(default_factory=dict)  # wallpaper_id -> overrides
     autostart_enabled: bool = False
+    favorites: list[str] = field(default_factory=list)
+    sort_mode: SortMode = "title_asc"
+    playlists: list[Playlist] = field(default_factory=list)
+    active_playlists: dict[str, str] = field(default_factory=dict)  # monitor -> playlist name
+    minimize_to_tray: bool = False
 
     def effective_settings(self, wallpaper_id: str | None = None) -> WallpaperSettings:
         if wallpaper_id and wallpaper_id in self.wallpaper_settings:

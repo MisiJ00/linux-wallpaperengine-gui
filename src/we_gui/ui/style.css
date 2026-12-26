@@ -230,3 +230,38 @@
     font-size: 13px;
     font-weight: 500;
 }
+
+.favorite-chip {
+    padding: 4px;
+    border-radius: 4px;
+    margin: 6px;
+    color: rgba(255, 255, 255, 0.94);
+    background-color: rgba(16, 16, 18, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.sort-dropdown {
+    min-height: 28px;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.inspector-expander {
+    margin-top: 4px;
+}
+
+.inspector-expander title {
+    font-size: 12px;
+    font-weight: 500;
+    opacity: 0.80;
+}
+
+.playlist-pill {
+    font-size: 12px;
+    font-weight: 500;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background-color: alpha(@accent_bg_color, 0.14);
+    color: @window_fg_color;
+    font-feature-settings: "tnum" 1;
+}

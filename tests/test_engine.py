@@ -608,5 +608,63 @@ class LiveSettingsSocketTests(unittest.TestCase):
                 )
 
 
+class AdvancedFlagsAndPauseTests(unittest.TestCase):
+    def test_build_multi_command_emits_advanced_flags_and_clamp(self) -> None:
+        controller = WallpaperEngineController("/usr/local/bin/linux-wallpaperengine")
+        wp = Wallpaper(id="123", title="Test", wallpaper_type="scene", path=Path("/tmp/wp"))
+        settings = WallpaperSettings(
+            silent=True,
+            clamp="border",
+            disable_mouse=True,
+            disable_parallax=True,
+            disable_particles=True,
+            no_audio_processing=True,
+        )
+        with patch("we_gui.engine.find_engine_binary", return_value=Path("/usr/local/bin/linux-wallpaperengine")):
+            cmd = controller.build_multi_command({"DP-2": wp}, settings)
+
+        self.assertIn("--disable-mouse", cmd)
+        self.assertIn("--disable-parallax", cmd)
+        self.assertIn("--disable-particles", cmd)
+        self.assertIn("--no-audio-processing", cmd)
+        idx = cmd.index("--clamp")
+        self.assertEqual(cmd[idx + 1], "border")
+
+    def test_pause_resume_and_terminate_sends_sigcont_before_sigterm(self) -> None:
+        import signal
+
+        controller = WallpaperEngineController()
+        kill_calls: list[tuple[int, int]] = []
+
+        with (
+            patch.object(controller, "get_running_pids", return_value=[1111, 2222]),
+            patch.object(controller, "is_running", return_value=True),
+            patch("we_gui.engine.os.kill", side_effect=lambda pid, sig: kill_calls.append((pid, sig))),
+        ):
+            self.assertTrue(controller.pause_all())
+            self.assertTrue(controller.is_paused())
+            self.assertEqual(
+                kill_calls,
+                [(1111, signal.SIGSTOP), (2222, signal.SIGSTOP)],
+            )
+
+            kill_calls.clear()
+            self.assertTrue(controller.resume_all())
+            self.assertFalse(controller.is_paused())
+            self.assertEqual(
+                kill_calls,
+                [(1111, signal.SIGCONT), (2222, signal.SIGCONT)],
+            )
+
+        term_calls: list[tuple[int, int]] = []
+        with (
+            patch("we_gui.engine.os.kill", side_effect=lambda pid, sig: term_calls.append((pid, sig))),
+            patch("we_gui.engine.threading.Thread") as mock_thread,
+        ):
+            mock_thread.return_value.start = MagicMock()
+            controller._terminate_pids([3333])
+        self.assertEqual(term_calls, [(3333, signal.SIGCONT), (3333, signal.SIGTERM)])
+
+
 if __name__ == "__main__":
     unittest.main()

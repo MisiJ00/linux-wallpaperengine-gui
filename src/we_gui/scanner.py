@@ -77,6 +77,10 @@ def parse_wallpaper_folder(folder: Path) -> Wallpaper | None:
     raw_tags = data.get("tags")
     tags = tuple(str(t) for t in raw_tags) if isinstance(raw_tags, list) else ()
     content_rating = str(data.get("contentrating") or "").strip()
+    try:
+        mtime = folder.stat().st_mtime
+    except OSError:
+        mtime = 0.0
 
     return Wallpaper(
         id=folder.name,
@@ -87,6 +91,7 @@ def parse_wallpaper_folder(folder: Path) -> Wallpaper | None:
         description=description,
         tags=tags,
         content_rating=content_rating,
+        mtime=mtime,
     )
 
 

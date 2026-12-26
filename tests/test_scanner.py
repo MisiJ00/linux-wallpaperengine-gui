@@ -43,6 +43,7 @@ class ScannerTests(unittest.TestCase):
             self.assertEqual(wp.wallpaper_type, "scene")
             self.assertEqual(wp.preview_path, folder / "preview.jpg")
             self.assertEqual(wp.tags, ("Cyberpunk", "Sci-Fi"))
+            self.assertGreater(wp.mtime, 0.0)
             self.assertTrue(wp.matches_query("cyber"))
             self.assertTrue(wp.matches_query("sci-fi"))
             self.assertTrue(wp.matches_query("284910"))

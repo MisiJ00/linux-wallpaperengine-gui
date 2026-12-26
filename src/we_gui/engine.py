@@ -10,6 +10,7 @@ import socket
 import subprocess
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 from .config import get_config_dir
@@ -373,6 +374,7 @@ class WallpaperEngineController:
         self._monitor_pids: dict[str, int] = {}
         self._desired_audio: dict[int, tuple[bool, int]] = {}
         self._audio_lock = threading.Lock()
+        self._paused: bool = False
 
     @property
     def binary(self) -> Path | None:
@@ -758,10 +760,24 @@ class WallpaperEngineController:
         if cfg.no_fullscreen_pause:
             cmd.append("--no-fullscreen-pause")
 
+        if cfg.disable_mouse:
+            cmd.append("--disable-mouse")
+
+        if cfg.disable_parallax:
+            cmd.append("--disable-parallax")
+
+        if cfg.disable_particles:
+            cmd.append("--disable-particles")
+
+        if cfg.no_audio_processing:
+            cmd.append("--no-audio-processing")
+
         for monitor, wallpaper in assignments.items():
             cmd.extend(["--screen-root", monitor, "--bg", str(wallpaper.path)])
             if cfg.scaling != "default":
                 cmd.extend(["--scaling", cfg.scaling])
+            if cfg.clamp in ("border", "repeat"):
+                cmd.extend(["--clamp", cfg.clamp])
 
         for prop_key, prop_val in sorted(cfg.properties.items()):
             cmd.extend(["--set-property", f"{prop_key}={prop_val}"])
@@ -796,6 +812,7 @@ class WallpaperEngineController:
             return []
 
         base_cfg = settings or WallpaperSettings()
+        self._paused = False
         old_pids = self.get_running_pids()
         new_procs: dict[str, subprocess.Popen[bytes]] = {}
         last_cmd: list[str] = []
@@ -816,13 +833,10 @@ class WallpaperEngineController:
                 mon_cfg = (settings_by_monitor or {}).get(monitor, base_cfg)
                 is_audio_owner = bool(allowed_audio_mon) and monitor == allowed_audio_mon
                 effective_silent = mon_cfg.silent or not is_audio_owner or mon_cfg.volume <= 0
-                launch_cfg = WallpaperSettings(
+                launch_cfg = replace(
+                    mon_cfg,
                     silent=False if has_pactl else effective_silent,
                     volume=LIVE_AUDIO_LAUNCH_VOLUME if has_pactl else mon_cfg.volume,
-                    fps=mon_cfg.fps,
-                    no_fullscreen_pause=mon_cfg.no_fullscreen_pause,
-                    no_automute=mon_cfg.no_automute,
-                    scaling=mon_cfg.scaling,
                     properties=dict(mon_cfg.properties),
                 )
                 cmd = self.build_command(wallpaper, monitor, launch_cfg)
@@ -891,13 +905,10 @@ class WallpaperEngineController:
         """Seamlessly swap the wallpaper on a single monitor without touching other displays."""
         has_pactl = shutil.which("pactl") is not None
         effective_silent = settings.silent or not allow_audio or settings.volume <= 0
-        launch_cfg = WallpaperSettings(
+        launch_cfg = replace(
+            settings,
             silent=False if has_pactl else effective_silent,
             volume=LIVE_AUDIO_LAUNCH_VOLUME if has_pactl else settings.volume,
-            fps=settings.fps,
-            no_fullscreen_pause=settings.no_fullscreen_pause,
-            no_automute=settings.no_automute,
-            scaling=settings.scaling,
             properties=dict(settings.properties),
         )
         cmd = self.build_command(wallpaper, monitor, launch_cfg)
@@ -964,9 +975,45 @@ class WallpaperEngineController:
         if pids:
             self._terminate_pids(pids)
 
+    def is_paused(self) -> bool:
+        """Return True if wallpapers are currently paused via SIGSTOP."""
+        return self._paused and self.is_running()
+
+    def pause_all(self) -> bool:
+        """Freeze all running engine processes with SIGSTOP."""
+        pids = self.get_running_pids()
+        signaled = False
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGSTOP)
+                signaled = True
+            except OSError:
+                continue
+        if signaled:
+            self._paused = True
+        return signaled
+
+    def resume_all(self) -> bool:
+        """Resume all paused engine processes with SIGCONT."""
+        pids = self.get_running_pids()
+        signaled = False
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGCONT)
+                signaled = True
+            except OSError:
+                continue
+        if signaled or not pids:
+            self._paused = False
+        return signaled
+
     @staticmethod
     def _terminate_pids(pids: list[int]) -> None:
         for pid in pids:
+            try:
+                os.kill(pid, signal.SIGCONT)
+            except OSError:
+                pass
             try:
                 os.kill(pid, signal.SIGTERM)
             except OSError:
@@ -993,10 +1040,17 @@ class WallpaperEngineController:
 
     def stop(self) -> None:
         """Stop all running linux-wallpaperengine instances and wait for exit."""
+        self._paused = False
         with self._audio_lock:
             self._monitor_pids.clear()
             self._audio_monitor = ""
             self._desired_audio.clear()
+        subprocess.run(
+            ["pkill", "-CONT", "-f", ENGINE_PROC_PATTERN],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
         subprocess.run(
             ["pkill", "-f", ENGINE_PROC_PATTERN],
             stdout=subprocess.DEVNULL,
