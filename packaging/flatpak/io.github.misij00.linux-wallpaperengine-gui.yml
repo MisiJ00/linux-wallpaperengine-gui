@@ -58,6 +58,8 @@ modules:
 
   - name: freeglut
     buildsystem: cmake-ninja
+    build-options:
+      cflags: -std=gnu17
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
       - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
@@ -139,6 +141,8 @@ modules:
 
   - name: linux-wallpaperengine
     buildsystem: simple
+    build-options:
+      cflags: -std=gnu17
     build-commands:
       - mkdir -p build/cef
       - mv cef-prebuilt/* build/cef/
