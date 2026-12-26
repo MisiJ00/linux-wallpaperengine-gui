@@ -30,8 +30,10 @@ from ..models import (  # noqa: E402
     WallpaperProperty,
     WallpaperSettings,
 )
+from ..playlists import get_playlist, pick_next_wallpaper, toggle_wallpaper_in_playlist  # noqa: E402
 from ..scanner import get_workshop_dirs, load_wallpaper_properties, scan_wallpapers  # noqa: E402
 from ..watcher import WorkshopWatcher, open_steam_workshop  # noqa: E402
+from .playlists_dialog import PlaylistsDialog  # noqa: E402
 from .setup_assistant import SetupAssistantDialog  # noqa: E402
 from .wallpaper_card import WallpaperCard, shutdown_thumbnail_loader  # noqa: E402
 
@@ -74,6 +76,8 @@ class MainWindow(Adw.ApplicationWindow):
         self._apply_seq: int = 0
         self._scan_seq: int = 0
         self._watcher = WorkshopWatcher(self._on_workshop_fs_change)
+        self._playlist_timers: dict[str, int] = {}
+        self._playlist_timer_specs: dict[str, tuple[str, int]] = {}
         self._fps_buttons: dict[int, Gtk.ToggleButton] = {}
         self._scaling_buttons: dict[ScalingMode, Gtk.ToggleButton] = {}
         self._clamp_buttons: dict[ClampMode, Gtk.ToggleButton] = {}
@@ -87,6 +91,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._refresh_wallpapers()
 
     def _on_close_request(self, *_args: object) -> bool:
+        self._cancel_all_playlist_timers()
         self._watcher.stop()
         shutdown_thumbnail_loader()
         app = self.get_application()
@@ -128,6 +133,11 @@ class MainWindow(Adw.ApplicationWindow):
         random_btn.set_tooltip_text("Apply random wallpaper (Ctrl+Shift+R)")
         random_btn.connect("clicked", self._on_random_wallpaper)
         header.pack_start(random_btn)
+
+        playlists_btn = Gtk.Button(icon_name="view-list-symbolic")
+        playlists_btn.set_tooltip_text("Playlists & rotation (Ctrl+L)")
+        playlists_btn.connect("clicked", self._on_open_playlists_dialog)
+        header.pack_start(playlists_btn)
 
         # Center: segmented multi-monitor switcher
         self._monitor_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
@@ -226,6 +236,13 @@ class MainWindow(Adw.ApplicationWindow):
         self._stop_all_button.connect("clicked", self._on_stop_all_clicked)
         self._stop_all_button.set_visible(False)
         right_strip.append(self._stop_all_button)
+
+        self._next_playlist_btn = Gtk.Button(icon_name="media-skip-forward-symbolic")
+        self._next_playlist_btn.add_css_class("flat")
+        self._next_playlist_btn.set_tooltip_text("Next wallpaper in playlist")
+        self._next_playlist_btn.connect("clicked", self._on_next_playlist_clicked)
+        self._next_playlist_btn.set_visible(False)
+        right_strip.append(self._next_playlist_btn)
 
         self._pause_button = Gtk.ToggleButton(icon_name="media-playback-pause-symbolic")
         self._pause_button.add_css_class("flat")
@@ -408,6 +425,23 @@ class MainWindow(Adw.ApplicationWindow):
         self._open_workshop_btn.set_tooltip_text("Open in Steam Workshop")
         self._open_workshop_btn.connect("clicked", self._on_open_wallpaper_workshop)
         self._inspector_quick_actions.append(self._open_workshop_btn)
+
+        self._inspector_playlist_btn = Gtk.MenuButton(icon_name="list-add-symbolic")
+        self._inspector_playlist_btn.add_css_class("flat")
+        self._inspector_playlist_btn.set_tooltip_text("Add or remove from playlists")
+        self._inspector_playlist_popover = Gtk.Popover()
+        self._inspector_playlist_popover_box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=6
+        )
+        self._inspector_playlist_popover_box.set_margin_top(8)
+        self._inspector_playlist_popover_box.set_margin_bottom(8)
+        self._inspector_playlist_popover_box.set_margin_start(8)
+        self._inspector_playlist_popover_box.set_margin_end(8)
+        self._inspector_playlist_popover.set_child(self._inspector_playlist_popover_box)
+        self._inspector_playlist_popover.connect("show", self._populate_inspector_playlist_popover)
+        self._inspector_playlist_btn.set_popover(self._inspector_playlist_popover)
+        self._inspector_playlist_btn.set_visible(False)
+        self._inspector_quick_actions.append(self._inspector_playlist_btn)
 
         identity_box.append(self._inspector_quick_actions)
         root.append(identity_box)
@@ -665,6 +699,7 @@ class MainWindow(Adw.ApplicationWindow):
             ("toggle-mute", ["<Control>m"], self._on_shortcut_mute),
             ("toggle-pause", ["<Control>p"], self._on_shortcut_pause),
             ("random-wallpaper", ["<Control><Shift>r"], self._on_random_wallpaper),
+            ("open-playlists", ["<Control>l"], self._on_open_playlists_dialog),
             ("quit-app", ["<Control>q"], self._on_close_request),
         ]
         for name, accels, callback in shortcuts:
@@ -837,6 +872,7 @@ class MainWindow(Adw.ApplicationWindow):
             self._rebuild_gallery()
 
         self._sync_active_indicators()
+        self._sync_playlist_timers()
 
         if not auto_triggered and self._active_wallpaper_for(self._selected_monitor):
             self._split_view.set_show_sidebar(True)
@@ -1000,11 +1036,15 @@ class MainWindow(Adw.ApplicationWindow):
             self._inspector_stop_btn.set_visible(False)
 
         self._stop_all_button.set_visible(len(running_monitors) > 1)
+        active_pl_name = self._config.active_playlists.get(self._selected_monitor)
+        self._next_playlist_btn.set_visible(bool(active_pl_name))
 
         if running_monitors:
             n = len(running_monitors)
             suffix = "display active" if n == 1 else "displays active"
             label = f"{n} {suffix}"
+            if active_pl_name:
+                label += f" · {active_pl_name}"
             if paused:
                 label += " · Paused"
             self._status_summary.set_label(label)
@@ -1093,6 +1133,7 @@ class MainWindow(Adw.ApplicationWindow):
                 self._inspector_quick_actions.set_visible(True)
                 self._apply_all_btn.set_visible(len(self._monitors) > 1)
                 self._open_workshop_btn.set_visible(active_wp.id.isdigit())
+                self._inspector_playlist_btn.set_visible(bool(self._config.playlists))
             else:
                 self._inspector_title.set_label("Default settings")
                 self._inspector_meta.set_label(f"Display {self._selected_monitor}")
@@ -1745,6 +1786,117 @@ class MainWindow(Adw.ApplicationWindow):
         save_config(self._config)
         self._show_toast("Autostart enabled" if enabled else "Autostart disabled")
 
+    def _cancel_all_playlist_timers(self) -> None:
+        for timer_id in self._playlist_timers.values():
+            GLib.source_remove(timer_id)
+        self._playlist_timers.clear()
+        self._playlist_timer_specs.clear()
+
+    def _sync_playlist_timers(self) -> None:
+        desired: dict[str, tuple[str, int]] = {}
+        for mon, pl_name in list(self._config.active_playlists.items()):
+            pl = get_playlist(self._config, pl_name)
+            if pl is None:
+                del self._config.active_playlists[mon]
+                continue
+            desired[mon] = (pl.name, max(60, int(pl.interval_minutes) * 60))
+
+        for mon in list(self._playlist_timers.keys()):
+            if mon not in desired or self._playlist_timer_specs.get(mon) != desired[mon]:
+                GLib.source_remove(self._playlist_timers.pop(mon))
+                self._playlist_timer_specs.pop(mon, None)
+
+        for mon, spec in desired.items():
+            if mon not in self._playlist_timers:
+                _name, seconds = spec
+                self._playlist_timer_specs[mon] = spec
+                self._playlist_timers[mon] = GLib.timeout_add_seconds(
+                    seconds, self._on_playlist_tick, mon
+                )
+
+    def _on_playlist_tick(self, monitor: str) -> bool:
+        if not self._engine.is_paused():
+            self._advance_playlist(monitor, show_toast=False)
+        return True
+
+    def _advance_playlist(self, monitor: str, *, show_toast: bool = False) -> bool:
+        pl_name = self._config.active_playlists.get(monitor)
+        if not pl_name:
+            return False
+        pl = get_playlist(self._config, pl_name)
+        if pl is None:
+            return False
+        available = set(self._wallpapers_by_id.keys())
+        current_id = self._active_wallpaper_for(monitor)
+        next_id = pick_next_wallpaper(pl, current_id, available)
+        if next_id is None:
+            return False
+        wp = self._wallpapers_by_id.get(next_id)
+        if wp is None:
+            return False
+
+        assignments = self._running_assignments()
+        assignments[monitor] = wp
+        settings = self._config.effective_settings(wp.id)
+        self._engine_running = True
+        self._config.active_wallpapers = {m: w.id for m, w in assignments.items()}
+        if not self._config.audio_monitor and not settings.silent:
+            self._config.audio_monitor = monitor
+        save_config(self._config)
+        self._sync_active_indicators()
+        self._apply_async(
+            assignments,
+            settings,
+            toast_on_success=(f"{pl.name}: {wp.title}" if show_toast else None),
+            only_monitor=monitor,
+        )
+        return True
+
+    def _on_next_playlist_clicked(self, *_args: object) -> None:
+        if not self._advance_playlist(self._selected_monitor, show_toast=True):
+            self._show_toast("No wallpapers available in this playlist")
+
+    def _on_open_playlists_dialog(self, *_args: object) -> None:
+        dialog = PlaylistsDialog(
+            self,
+            self._config,
+            self._wallpapers,
+            self._selected_monitor,
+            on_changed=self._on_playlists_changed,
+            on_advance=lambda mon: self._advance_playlist(mon, show_toast=True),
+        )
+        dialog.present()
+
+    def _on_playlists_changed(self) -> None:
+        save_config(self._config)
+        self._sync_playlist_timers()
+        self._sync_active_indicators()
+
+    def _populate_inspector_playlist_popover(self, *_args: object) -> None:
+        while (child := self._inspector_playlist_popover_box.get_first_child()) is not None:
+            self._inspector_playlist_popover_box.remove(child)
+        active_id = self._active_wallpaper_for(self._selected_monitor)
+        if not active_id or not self._config.playlists:
+            lbl = Gtk.Label(label="No playlists")
+            lbl.add_css_class("settings-hint")
+            self._inspector_playlist_popover_box.append(lbl)
+            return
+        for pl in self._config.playlists:
+            cb = Gtk.CheckButton(label=pl.name)
+            cb.set_active(active_id in pl.wallpaper_ids)
+            cb.connect("toggled", self._on_inspector_playlist_check_toggled, pl.name, active_id)
+            self._inspector_playlist_popover_box.append(cb)
+
+    def _on_inspector_playlist_check_toggled(
+        self, cb: Gtk.CheckButton, pl_name: str, wp_id: str
+    ) -> None:
+        pl = get_playlist(self._config, pl_name)
+        if pl is None:
+            return
+        if cb.get_active() != (wp_id in pl.wallpaper_ids):
+            toggle_wallpaper_in_playlist(pl, wp_id)
+            save_config(self._config)
+
     def _on_open_setup_assistant(self, *_args: object) -> None:
         dialog = SetupAssistantDialog(self, self._config, self._on_setup_saved)
         dialog.present()
@@ -1846,6 +1998,9 @@ class MainWindow(Adw.ApplicationWindow):
         else:
             assignments.clear()
 
+        if self._config.active_playlists.pop(monitor, None) is not None:
+            self._sync_playlist_timers()
+
         if assignments:
             self._engine.stop_monitor(monitor)
             if self._config.audio_monitor == monitor:
@@ -1860,6 +2015,8 @@ class MainWindow(Adw.ApplicationWindow):
         self._engine.stop()
         self._engine_running = False
         self._config.active_wallpapers.clear()
+        self._config.active_playlists.clear()
+        self._sync_playlist_timers()
         save_config(self._config)
         self._sync_active_indicators()
         self._show_toast("Wallpaper stopped")
@@ -1868,6 +2025,8 @@ class MainWindow(Adw.ApplicationWindow):
         self._engine.stop()
         self._engine_running = False
         self._config.active_wallpapers.clear()
+        self._config.active_playlists.clear()
+        self._sync_playlist_timers()
         save_config(self._config)
         self._sync_active_indicators()
         self._show_toast("Stopped all displays")
