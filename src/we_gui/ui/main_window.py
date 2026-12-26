@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from dataclasses import replace
 import random
 import threading
@@ -29,7 +30,8 @@ from ..models import (  # noqa: E402
     WallpaperProperty,
     WallpaperSettings,
 )
-from ..scanner import load_wallpaper_properties, scan_wallpapers  # noqa: E402
+from ..scanner import get_workshop_dirs, load_wallpaper_properties, scan_wallpapers  # noqa: E402
+from ..watcher import WorkshopWatcher, open_steam_workshop  # noqa: E402
 from .setup_assistant import SetupAssistantDialog  # noqa: E402
 from .wallpaper_card import WallpaperCard, shutdown_thumbnail_loader  # noqa: E402
 
@@ -70,6 +72,8 @@ class MainWindow(Adw.ApplicationWindow):
         self._volume_debounce_id: int = 0
         self._prop_debounce_id: int = 0
         self._apply_seq: int = 0
+        self._scan_seq: int = 0
+        self._watcher = WorkshopWatcher(self._on_workshop_fs_change)
         self._fps_buttons: dict[int, Gtk.ToggleButton] = {}
         self._scaling_buttons: dict[ScalingMode, Gtk.ToggleButton] = {}
         self._clamp_buttons: dict[ClampMode, Gtk.ToggleButton] = {}
@@ -83,6 +87,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._refresh_wallpapers()
 
     def _on_close_request(self, *_args: object) -> bool:
+        self._watcher.stop()
         shutdown_thumbnail_loader()
         app = self.get_application()
         if app is not None:
@@ -269,11 +274,19 @@ class MainWindow(Adw.ApplicationWindow):
         empty_page.set_description(
             "Subscribe to items in Steam Workshop for Wallpaper Engine (App ID 431960), then rescan."
         )
+        empty_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        empty_actions.set_halign(Gtk.Align.CENTER)
+
         empty_refresh = Gtk.Button(label="Rescan Workshop")
         empty_refresh.add_css_class("suggested-action")
-        empty_refresh.set_halign(Gtk.Align.CENTER)
         empty_refresh.connect("clicked", lambda *_: self._refresh_wallpapers(show_toast=True))
-        empty_page.set_child(empty_refresh)
+        empty_actions.append(empty_refresh)
+
+        empty_browse = Gtk.Button(label="Browse Steam Workshop")
+        empty_browse.connect("clicked", self._on_browse_steam_workshop)
+        empty_actions.append(empty_browse)
+
+        empty_page.set_child(empty_actions)
         self._stack.add_named(empty_page, "empty")
 
         no_results = Adw.StatusPage()
@@ -612,6 +625,14 @@ class MainWindow(Adw.ApplicationWindow):
         setup_btn.connect("clicked", self._on_open_setup_assistant)
         session_group.append(setup_btn)
 
+        browse_ws_btn = Gtk.Button(label="Browse Steam Workshop…")
+        browse_ws_btn.add_css_class("action-btn")
+        browse_ws_btn.add_css_class("flat")
+        browse_ws_btn.set_halign(Gtk.Align.START)
+        browse_ws_btn.set_tooltip_text("Open Wallpaper Engine Workshop in Steam or your browser")
+        browse_ws_btn.connect("clicked", self._on_browse_steam_workshop)
+        session_group.append(browse_ws_btn)
+
         root.append(session_group)
 
         # Footer actions
@@ -750,24 +771,84 @@ class MainWindow(Adw.ApplicationWindow):
             self._audio_source_buttons[key] = btn
             self._audio_source_box.append(btn)
 
-    def _refresh_wallpapers(self, show_toast: bool = False) -> None:
-        self._monitors = detect_monitors()
+    def _on_workshop_fs_change(self) -> None:
+        self._refresh_wallpapers(show_toast=False, auto_triggered=True)
+
+    def _on_browse_steam_workshop(self, *_args: object) -> None:
+        if not open_steam_workshop():
+            self._show_toast("Could not open Steam Workshop")
+
+    def _refresh_wallpapers(
+        self, show_toast: bool = False, *, auto_triggered: bool = False
+    ) -> None:
+        self._scan_seq += 1
+        seq = self._scan_seq
+        custom_dirs = list(self._config.custom_workshop_dirs)
+
+        def worker() -> None:
+            monitors = detect_monitors()
+            workshop_dirs = get_workshop_dirs(custom_dirs)
+            wallpapers = scan_wallpapers(custom_dirs)
+            running = self._engine.is_running()
+            has_binary = self._engine.binary is not None
+            GLib.idle_add(
+                self._on_scan_complete,
+                seq,
+                monitors,
+                workshop_dirs,
+                wallpapers,
+                running,
+                has_binary,
+                show_toast,
+                auto_triggered,
+            )
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_scan_complete(
+        self,
+        seq: int,
+        monitors: list[Monitor],
+        workshop_dirs: list[Path],
+        wallpapers: list[Wallpaper],
+        running: bool,
+        has_binary: bool,
+        show_toast: bool,
+        auto_triggered: bool,
+    ) -> bool:
+        if seq != self._scan_seq:
+            return False
+
+        old_sig = {wp.id: wp.title for wp in self._wallpapers}
+        new_sig = {wp.id: wp.title for wp in wallpapers}
+        added_count = len(set(new_sig) - set(old_sig))
+        changed = new_sig != old_sig
+
+        self._monitors = monitors
         self._rebuild_monitor_selector()
+        self._engine_running = running
+        self._engine_banner.set_revealed(not has_binary)
+        self._watcher.start(workshop_dirs)
 
-        self._wallpapers = scan_wallpapers(self._config.custom_workshop_dirs)
-        self._wallpapers_by_id = {wp.id: wp for wp in self._wallpapers}
-        self._engine_running = self._engine.is_running()
-        self._engine_banner.set_revealed(self._engine.binary is None)
+        if not auto_triggered or changed:
+            self._wallpapers = wallpapers
+            self._wallpapers_by_id = {wp.id: wp for wp in self._wallpapers}
+            self._update_filter_counts()
+            self._rebuild_gallery()
 
-        self._update_filter_counts()
-        self._rebuild_gallery()
         self._sync_active_indicators()
 
-        if self._active_wallpaper_for(self._selected_monitor):
+        if not auto_triggered and self._active_wallpaper_for(self._selected_monitor):
             self._split_view.set_show_sidebar(True)
 
-        if show_toast:
+        if auto_triggered and changed:
+            if added_count > 0:
+                self._show_toast(f"Workshop updated · +{added_count} new")
+            else:
+                self._show_toast("Workshop updated")
+        elif show_toast:
             self._show_toast(f"{len(self._wallpapers)} wallpapers indexed")
+        return False
 
     def _update_filter_counts(self) -> None:
         fav_set = set(self._config.favorites)
@@ -1575,15 +1656,8 @@ class MainWindow(Adw.ApplicationWindow):
         active_id = self._active_wallpaper_for(self._selected_monitor)
         if not active_id or not active_id.isdigit():
             return
-        steam_uri = f"steam://url/CommunityFilePage/{active_id}"
-        https_url = f"https://steamcommunity.com/sharedfiles/filedetails/?id={active_id}"
-        try:
-            Gio.AppInfo.launch_default_for_uri(steam_uri, None)
-        except Exception:
-            try:
-                Gio.AppInfo.launch_default_for_uri(https_url, None)
-            except Exception as exc:
-                self._show_toast(f"Could not open Workshop: {exc}")
+        if not open_steam_workshop(active_id):
+            self._show_toast("Could not open Steam Workshop")
 
     def _on_random_wallpaper(self, *_args: object) -> None:
         candidates = [wp for wp in self._wallpapers if self._matches_active_filter(wp)]
