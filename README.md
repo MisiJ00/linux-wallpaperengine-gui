@@ -98,21 +98,43 @@ Uninstall later:
 
 ---
 
-## Project Structure
+### CLI & D-Bus Remote Control
+
+Commands talk to the running GUI over session D-Bus (`io.github.linux_wallpaperengine_gui`) and fall back cleanly to headless mode when the GUI is closed:
+
+| Command | Action |
+| --- | --- |
+| `linux-wallpaperengine-gui --status [--json]` | Show playback state (text or JSON) |
+| `linux-wallpaperengine-gui --pause` / `--resume` / `--toggle-pause` | Pause or resume wallpapers |
+| `linux-wallpaperengine-gui --mute` / `--unmute` / `--toggle-mute` | Mute or unmute audio |
+| `linux-wallpaperengine-gui --next [--monitor M]` | Advance active playlist |
+| `linux-wallpaperengine-gui --random [--monitor M]` | Apply random wallpaper |
+| `linux-wallpaperengine-gui --stop [--monitor M]` | Stop one display or all |
+| `linux-wallpaperengine-gui --apply ID [--monitor M]` | Apply wallpaper by ID |
+| `linux-wallpaperengine-gui --profile NAME` | Switch to saved multi-monitor profile |
+| `linux-wallpaperengine-gui --import FILE` | Import local video, GIF, or image |
+| `linux-wallpaperengine-gui --show` / `--quit` | Show or quit the running GUI |
+
+### Project Structure
 
 | Path | Purpose |
 | --- | --- |
-| `src/we_gui/main.py` | Entry point (`--restore` headless path + `Adw.Application` launcher) |
-| `src/we_gui/models.py` | Core data models (`Wallpaper`, `Monitor`, `WallpaperSettings`, `AppConfig`) |
-| `src/we_gui/config.py` | XDG JSON config persistence (`~/.config/linux-wallpaperengine-gui/config.json`) |
-| `src/we_gui/scanner.py` | Steam Workshop & `libraryfolders.vdf` scanner |
+| `src/we_gui/main.py` | Entry point (`--restore`, CLI dispatch, `--minimized`, `Adw.Application` launcher) |
+| `src/we_gui/models.py` | Core data models (`Wallpaper`, `Monitor`, `Profile`, `Playlist`, `WallpaperSettings`, `AppConfig`) |
+| `src/we_gui/config.py` | Hardened XDG JSON config persistence (`~/.config/linux-wallpaperengine-gui/config.json`) |
+| `src/we_gui/scanner.py` | Steam Workshop, `libraryfolders.vdf`, and local media scanner |
 | `src/we_gui/watcher.py` | Live Steam Workshop directory watcher & Steam URI launcher |
+| `src/we_gui/auto_pause.py` | Reason-based `PauseArbiter` + UPower/PowerProfiles/GameMode/app-rule monitor |
+| `src/we_gui/profiles.py` | Pure multi-monitor profile/preset CRUD & resolution logic |
+| `src/we_gui/importer.py` | Local video, GIF, and static image importer (`ffmpeg`) + safe deletion |
+| `src/we_gui/span.py` | Multi-monitor span crop math & cached per-monitor video slicing |
+| `src/we_gui/remote.py` | D-Bus remote control service & CLI runner with headless fallback |
 | `src/we_gui/playlists.py` | Pure playlist CRUD & timed rotation selection logic |
 | `src/we_gui/tray.py` | Pure `Gio.DBus` `StatusNotifierItem` tray icon & DBusMenu |
-| `src/we_gui/engine.py` | Display detection, per-monitor process control, pause/resume, seamless swap, PipeWire `pactl` live audio, and Unix socket live settings |
-| `src/we_gui/autostart.py` | XDG autostart `.desktop` management & `restore_last_state()` |
-| `src/we_gui/ui/` | GTK4/Libadwaita UI (`main_window.py`, `wallpaper_card.py`, `playlists_dialog.py`, `setup_assistant.py`, `style.css`) |
-| `tests/` | 48 unit tests covering scanner, watcher, playlists, tray, engine, config, and autostart |
+| `src/we_gui/engine.py` | Display detection (with geometry), per-monitor & span process control, pause/resume, PipeWire `pactl` live audio, and Unix socket live settings |
+| `src/we_gui/autostart.py` | XDG autostart `.desktop` management & `restore_last_state()` (incl. span mode) |
+| `src/we_gui/ui/` | GTK4/Libadwaita UI (`main_window.py`, `wallpaper_card.py`, `playlists_dialog.py`, `profiles_dialog.py`, `setup_assistant.py`, `style.css`) |
+| `tests/` | 89 unit & edge-case tests across 12 test modules |
 | `AGENTS.md` | Architecture notes, technical invariants, and contributor/agent handoff guide |
 
 ---
@@ -126,15 +148,17 @@ Uninstall later:
 - [x] **Milestone 4:** XDG autostart management & headless `--restore` last-state restoration
 - [x] **Milestone 5:** Built-in Setup Assistant, Flatpak manifest, and AppStream metadata
 
-### Planned (`v0.3.0+`)
+### Planned & Completed (`v0.3.0` – `v0.4.0`)
 - [x] **Wallpaper-specific properties** (`--set-property` from `project.json`) in the right inspector
 - [x] **Favorites, sorting, random wallpaper & quick actions** (Apply to all, open folder/Workshop, hover GIF previews, Pause/Resume, advanced engine flags)
 - [x] **Playlists & timed rotation** (per-monitor sequential/random rotation, inspector playlist popover)
 - [x] **Optional system tray icon** (zero-dependency `Gio.DBus` `StatusNotifierItem` + `--minimized` background mode)
 - [x] **Async Workshop scanning & live download watcher** with 1-click Steam Workshop discovery
-- [ ] **Power / battery auto-pause** via UPower
-- [ ] **Profiles / presets** (save & switch multi-monitor setups)
-- [ ] **Local video/image importer** & CLI/D-Bus remote control for WM keybinds
+- [x] **Power / battery / GameMode / per-app auto-pause** via UPower, PowerProfiles, GameMode, and `/proc` rules
+- [x] **Profiles / presets** (save, update, delete & switch multi-monitor setups)
+- [x] **Local media importer** (video, GIF, and static images via `ffmpeg`) with safe deletion
+- [x] **Multi-monitor span mode** (virtual bounding-box crop math, cached FFmpeg slices, synchronized single-process playback, autostart restore)
+- [x] **CLI / D-Bus remote control** for WM keybinds and scripts (with headless fallback)
 
 ---
 

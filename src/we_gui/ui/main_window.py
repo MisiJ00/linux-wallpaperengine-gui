@@ -1735,8 +1735,13 @@ class MainWindow(Adw.ApplicationWindow):
         return False
 
     def _on_apply_done(self, seq: int, toast: str | None) -> bool:
-        if seq == self._apply_seq and toast:
-            self._show_toast(toast)
+        if seq == self._apply_seq:
+            self._pause_arbiter.set_reason("manual", False)
+            if self._pause_arbiter.is_paused and self._engine_running:
+                self._engine.pause_all()
+                self._sync_active_indicators()
+            if toast:
+                self._show_toast(toast)
         return False
 
     def _reapply_running_with_current_settings(self, *, only_selected: bool = True) -> None:

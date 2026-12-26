@@ -1126,9 +1126,30 @@ class WallpaperEngineController:
         if pids:
             self._terminate_pids(pids)
 
+    @staticmethod
+    def _is_pid_stopped(pid: int) -> bool:
+        """Return True if /proc/<pid>/stat reports stopped state ('T' or 't')."""
+        try:
+            stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="ignore")
+            rparen = stat.rfind(")")
+            if rparen == -1:
+                return False
+            fields = stat[rparen + 2 :].split()
+            return bool(fields and fields[0] in ("T", "t"))
+        except OSError:
+            return False
+
     def is_paused(self) -> bool:
-        """Return True if wallpapers are currently paused via SIGSTOP."""
-        return self._paused and self.is_running()
+        """Return True if wallpapers are currently paused (in-process or SIGSTOP'd)."""
+        if self._paused and self.is_running():
+            return True
+        pids = self.get_running_pids()
+        if not pids:
+            return False
+        if all(self._is_pid_stopped(pid) for pid in pids):
+            self._paused = True
+            return True
+        return False
 
     def pause_all(self) -> bool:
         """Freeze all running engine processes with SIGSTOP."""

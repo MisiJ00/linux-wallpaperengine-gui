@@ -2,6 +2,22 @@
 
 All notable changes to **Linux Wallpaper Engine GUI** are documented in this file.
 
+## [0.4.0] — Unreleased
+
+### Added
+- **Reason-based auto-pause engine:** `PauseArbiter` + `AutoPauseMonitor` supporting UPower battery discharging (with sysfs fallback), `PowerProfiles` `power-saver` mode, Feral GameMode (`ClientCount > 0`), and comma-separated per-app `/proc` rules (`.exe`/Proton aware, excludes self/engine/GUI).
+- **Multi-monitor profiles / presets:** Save, update, delete, and apply named setups (wallpapers, audio display, active playlists, span mode) via `ProfilesDialog` (`Ctrl+Shift+P`).
+- **Local media importer:** Import local video, GIF, and static images (`ffmpeg`) directly into Wallpaper Engine folder layout with safe deletion restricted strictly to the local wallpapers directory.
+- **Multi-monitor span mode:** Virtual bounding-box crop math handling negative offsets, vertical stacks, and mixed resolutions; cached per-monitor FFmpeg video slices; synchronized single-process playback (`apply_span()`); and autostart restoration.
+- **CLI & D-Bus remote control:** Exported `io.github.linux_wallpaperengine_gui.Remote` on `Adw.Application`'s D-Bus connection with headless CLI fallback (`--status [--json]`, `--pause`, `--resume`, `--toggle-pause`, `--mute`, `--unmute`, `--toggle-mute`, `--next`, `--random`, `--stop`, `--apply`, `--profile`, `--import`, `--show`, `--quit`).
+- **Monitor geometry parsing:** `cosmic-randr`, `wlr-randr`, and `xrandr` parsers now extract `(x, y, width, height)`.
+- **Comprehensive edge-case test suite:** Added `tests/test_edge_cases.py` bringing total coverage to 89 tests.
+
+### Fixed
+- `WallpaperEngineController.is_paused()` now detects externally `SIGSTOP`-paused processes via `/proc/<pid>/stat` state `T`/`t`, fixing headless `--toggle-pause`.
+- Re-applying a wallpaper while auto-paused preserves active auto-pause reasons and clears stale `manual` pause state on `_on_apply_done()`.
+- Hardened `config.py` against corrupt JSON, non-dict roots, invalid enum strings, `bool`/`None`/non-numeric values, and duplicate `pause_apps`.
+
 ## [0.3.0] — Unreleased
 
 ### Added

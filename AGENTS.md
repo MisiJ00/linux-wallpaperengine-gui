@@ -25,22 +25,28 @@ This document captures the architecture, hard-won technical invariants, UI desig
 | --- | --- |
 | `src/we_gui/main.py` | Entry point: handles headless `--restore` *before* importing GTK, otherwise launches `Adw.Application` + CSS + clean shutdown. |
 | `src/we_gui/models.py` | Core dataclasses (`Wallpaper`, `Monitor`, `WallpaperSettings`, `AppConfig` with `audio_monitor` and per-wallpaper `wallpaper_settings`). |
-| `src/we_gui/config.py` | XDG JSON persistence (`~/.config/linux-wallpaperengine-gui/config.json`). |
-| `src/we_gui/scanner.py` | Scans Steam Workshop (`431960`) across native Steam, Flatpak Steam, `libraryfolders.vdf`, and `custom_workshop_dirs`. |
+| `src/we_gui/config.py` | Hardened XDG JSON persistence (`~/.config/linux-wallpaperengine-gui/config.json`). |
+| `src/we_gui/scanner.py` | Scans Steam Workshop (`431960`) across native Steam, Flatpak Steam, `libraryfolders.vdf`, local imported media, and `custom_workshop_dirs`. |
 | `src/we_gui/watcher.py` | `WorkshopWatcher` (`Gio.FileMonitor`, debounced auto-rescan) and `open_steam_workshop()`. |
+| `src/we_gui/auto_pause.py` | Reason-based `PauseArbiter`, sysfs battery fallback, safe `/proc` app matcher, and `AutoPauseMonitor` (UPower, PowerProfiles, GameMode). |
+| `src/we_gui/profiles.py` | Pure multi-monitor profile/preset CRUD and resolution helpers. |
+| `src/we_gui/importer.py` | Local video, GIF, and static image importer (`ffmpeg`) with strict path-safe deletion. |
+| `src/we_gui/span.py` | Multi-monitor span crop geometry math and cached per-monitor FFmpeg video slicing. |
+| `src/we_gui/remote.py` | Session D-Bus remote control service (`io.github.linux_wallpaperengine_gui.Remote`) and CLI runner with headless fallback. |
 | `src/we_gui/playlists.py` | Pure playlist CRUD and sequential/random rotation selection helpers. |
 | `src/we_gui/tray.py` | Zero-dependency `Gio.DBus` `StatusNotifierItem` + `com.canonical.dbusmenu` tray icon. |
-| `src/we_gui/engine.py` | Engine binary discovery, display detection (`cosmic-randr`, `wlr-randr`, `xrandr`, DRM), per-monitor process management, pause/resume (`SIGSTOP`/`SIGCONT`), seamless overlap swap, live PipeWire audio routing (`pactl`), and live Unix socket control. |
-| `src/we_gui/autostart.py` | XDG autostart `.desktop` entry (`~/.config/autostart/linux-wallpaperengine-gui-restore.desktop`) and `restore_last_state()`. |
+| `src/we_gui/engine.py` | Engine binary discovery, display detection with geometry (`cosmic-randr`, `wlr-randr`, `xrandr`, DRM), per-monitor & span process management, pause/resume (`SIGSTOP`/`SIGCONT` + `/proc/<pid>/stat` detection), seamless overlap swap, live PipeWire audio routing (`pactl`), and live Unix socket control. |
+| `src/we_gui/autostart.py` | XDG autostart `.desktop` entry (`~/.config/autostart/linux-wallpaperengine-gui-restore.desktop`) and `restore_last_state()` (including span mode). |
 | `src/we_gui/ui/main_window.py` | Main `Adw.ApplicationWindow`: inline header search, centered monitor switcher, sub-toolbar type filters + sort + centered audio source selector, `Gtk.FlowBox` gallery, and right-side `Adw.OverlaySplitView` inspector. |
 | `src/we_gui/ui/wallpaper_card.py` | Compact `172×97` 16:9 card widget with async `ThreadPoolExecutor` thumbnail loading, favorite badge, hover-only GIF animation, and clean `shutdown_thumbnail_loader()`. |
 | `src/we_gui/ui/playlists_dialog.py` | Modal `PlaylistsDialog` for creating, editing, and starting/stopping rotating playlists per monitor. |
+| `src/we_gui/ui/profiles_dialog.py` | Modal `ProfilesDialog` for saving, updating, deleting, and applying multi-monitor setups. |
 | `src/we_gui/ui/setup_assistant.py` | Built-in `SetupAssistantDialog` for live environment checks, custom binary path, extra Workshop folders, and build instructions. |
 | `src/we_gui/ui/style.css` | GTK4/Libadwaita stylesheet (zero CSS parser warnings). |
 | `data/` | `.desktop` entry, flat graphite SVG icon, and AppStream `metainfo.xml`. |
 | `packaging/flatpak/` | Flatpak manifest (`io.github.linux_wallpaperengine_gui.yml`). |
 | `install.sh` / `uninstall.sh` | Per-user installer into `~/.local/{share,bin}` using `/usr/bin/python3` and Wayland-matching `io.github.linux_wallpaperengine_gui.desktop`. |
-| `tests/` | 48 unit tests (`test_scanner.py`, `test_watcher.py`, `test_playlists.py`, `test_tray.py`, `test_engine.py`, `test_config.py`, `test_autostart.py`). |
+| `tests/` | 89 unit & edge-case tests (`test_scanner.py`, `test_watcher.py`, `test_auto_pause.py`, `test_profiles.py`, `test_importer.py`, `test_span.py`, `test_remote.py`, `test_playlists.py`, `test_tray.py`, `test_engine.py`, `test_config.py`, `test_autostart.py`, `test_edge_cases.py`). |
 
 ---
 
@@ -120,7 +126,7 @@ Reinstall user launcher after changes:
 
 ## 7. Roadmap Status & Next Steps (`v0.3.0+`)
 
-### Completed (`v0.1.0` – `v0.3.0`)
+### Completed (`v0.1.0` – `v0.4.0`)
 - [x] Milestone 1: Preview gallery, instant search, type filters, apply/stop
 - [x] Milestone 2: Multi-monitor switcher + isolated per-monitor processes + centered audio source selector
 - [x] Milestone 3: Right-side inspector with auto-saved per-wallpaper settings + zero-restart live audio & live socket control
@@ -131,10 +137,14 @@ Reinstall user launcher after changes:
 - [x] Async Workshop scanning, `Gio.FileMonitor` live download watcher, Steam Workshop launcher
 - [x] Playlists & timed rotation (`PlaylistsDialog`, per-monitor timers, inspector popover)
 - [x] Zero-dependency `Gio.DBus` `StatusNotifierItem` system tray & `--minimized` background mode
+- [x] Reason-based auto-pause engine (UPower battery, PowerProfiles, GameMode, `/proc` app rules)
+- [x] Multi-monitor profiles / presets (`ProfilesDialog`)
+- [x] Local media importer (video, GIF, static images via `ffmpeg`) with safe deletion
+- [x] Multi-monitor span mode (crop geometry, cached slicing, synchronized single-process playback, autostart restore)
+- [x] CLI & D-Bus remote control (`io.github.linux_wallpaperengine_gui.Remote`) with headless fallback
+- [x] Comprehensive edge-case test suite (89 tests passing)
 
 ### Recommended Next Steps for Future Agents
-1. **Power / battery auto-pause:** Monitor UPower over D-Bus and automatically pause wallpapers on battery or power-saver mode.
-2. **Profiles / presets:** Save and switch named multi-monitor setups (e.g. Work, Gaming, Night).
-3. **Multi-monitor span mode & local media importer:** Span a single wallpaper across displays and import local video/image files outside Steam Workshop.
-4. **CLI / D-Bus remote control:** Allow scripts and WM keybinds to switch/next/pause/mute running wallpapers.
-5. **Upstream/packaging polish:** Test Flatpak build with `flatpak-builder` and optionally document or upstream the C++ live-control socket patch from `/home/mustafa/linux-wallpaperengine`.
+1. **Upstream/packaging polish:** Test Flatpak build with `flatpak-builder` and optionally document or upstream the C++ live-control socket patch from `/home/mustafa/linux-wallpaperengine`.
+2. **Real-session smoke verification:** Verify UPower/PowerProfiles, GameMode, tray icon rendering, span video slicing, and live D-Bus control in an active COSMIC/Hyprland/GNOME desktop session.
+3. **Optional enhancements:** Per-profile auto-switching rules (e.g. time-of-day schedule), playlist export/import, and optional UI progress bar for long 4K span crops.
