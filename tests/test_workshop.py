@@ -83,10 +83,105 @@ class WorkshopClientTests(unittest.TestCase):
         url = build_browse_url(query="neon city", sort="toprated", page=2, category="Cyberpunk", rating="Everyone")
         self.assertIn("appid=431960", url)
         self.assertIn("browsesort=toprated", url)
+        self.assertIn("days=-1", url)
         self.assertIn("p=2", url)
         self.assertIn("searchtext=neon+city", url)
         self.assertIn("requiredtags%5B%5D=Cyberpunk", url)
         self.assertIn("requiredtags%5B%5D=Everyone", url)
+
+        url_4k = build_browse_url(sort="trend", category="4K", rating="Everyone")
+        self.assertIn("days=7", url_4k)
+        self.assertIn("requiredtags%5B%5D=3840+x+2160", url_4k)
+        self.assertNotIn("requiredtags%5B%5D=4K", url_4k)
+
+    def test_parse_ssr_valve_json_and_skip_redundant_enrich(self) -> None:
+        inner_data = {
+            "queries": [
+                {"queryKey": ["apphub", 431960], "state": {"data": {}}},
+                {
+                    "queryKey": ["workshop_browse", {}],
+                    "state": {
+                        "data": {
+                            "current_page": 1,
+                            "total_pages": 5,
+                            "results": [
+                                {
+                                    "publishedfileid": "3859639727",
+                                    "title": "Columbina Moon",
+                                    "preview_url": "https://images.steamusercontent.com/ugc/1/p.jpg",
+                                    "short_description": "[b]4K[/b] scene",
+                                    "file_size": "259087120",
+                                    "subscriptions": 29544,
+                                    "favorited": 1200,
+                                    "views": 50000,
+                                    "time_updated": 1798147957,
+                                    "tags": [{"tag": "Scene"}, {"tag": "3840 x 2160"}],
+                                }
+                            ],
+                        }
+                    },
+                },
+            ]
+        }
+        # Test both stringified and dict queryData
+        for qd_val in (json.dumps(inner_data), inner_data):
+            outer = {"renderContext": {"queryData": qd_val}}
+            html = f'<html><script type="application/json" id="valve-ssr-data">{json.dumps(outer)}</script></html>'
+            items, has_next = parse_browse_html(html, current_page=1)
+            self.assertTrue(has_next)
+            self.assertEqual(len(items), 1)
+            it = items[0]
+            self.assertEqual(it.id, "3859639727")
+            self.assertEqual(it.title, "Columbina Moon")
+            self.assertEqual(it.wallpaper_type, "scene")
+            self.assertEqual(it.description, "4K scene")
+            self.assertEqual(it.file_size, 259087120)
+            self.assertEqual(it.subscriptions, 29544)
+            self.assertIn("3840 x 2160", it.tags)
+
+        # browse_workshop skips redundant fetch_item_details for already-enriched SSR items
+        outer_last = {
+            "renderContext": {
+                "queryData": {
+                    "queries": [
+                        {
+                            "state": {
+                                "data": {
+                                    "current_page": 5,
+                                    "total_pages": 5,
+                                    "results": inner_data["queries"][1]["state"]["data"]["results"],
+                                }
+                            }
+                        }
+                    ]
+                }
+            }
+        }
+        ssr_html = f'<script id="valve-ssr-data">{json.dumps(outer_last)}</script>'
+        fake_resp = MagicMock()
+        fake_resp.__enter__.return_value.read.return_value = ssr_html.encode("utf-8")
+        with (
+            patch("we_gui.workshop.urlopen", return_value=fake_resp),
+            patch("we_gui.workshop.fetch_item_details") as mock_det,
+        ):
+            items, has_next = browse_workshop("moon", enrich=True)
+        self.assertEqual(len(items), 1)
+        self.assertFalse(has_next)
+        mock_det.assert_not_called()
+
+    def test_tertiary_link_id_fallback(self) -> None:
+        html = '<a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3859639727">x</a>'
+        fake_resp = MagicMock()
+        fake_resp.__enter__.return_value.read.return_value = html.encode("utf-8")
+        fallback_item = WorkshopItem(id="3859639727", title="Fallback Item", wallpaper_type="scene")
+        with (
+            patch("we_gui.workshop.urlopen", return_value=fake_resp),
+            patch("we_gui.workshop.fetch_item_details", return_value={"3859639727": fallback_item}),
+        ):
+            items, has_next = browse_workshop("test")
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].title, "Fallback Item")
+        self.assertFalse(has_next)
 
     def test_parse_browse_html(self) -> None:
         items, has_next = parse_browse_html(SAMPLE_BROWSE_HTML, current_page=1)

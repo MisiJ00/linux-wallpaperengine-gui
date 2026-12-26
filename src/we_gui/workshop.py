@@ -49,6 +49,10 @@ WORKSHOP_CATEGORY_TAGS: tuple[str, ...] = (
     "4K",
 )
 
+WORKSHOP_CATEGORY_TAG_MAP: dict[str, str] = {
+    "4K": "3840 x 2160",
+}
+
 _TYPE_TAGS = ("scene", "video", "web", "application")
 _BARE_ID_RE = re.compile(r"^\d{6,12}$")
 _URL_ID_RE = re.compile(r"(?:[?&]id=|CommunityFilePage/)(\d{6,12})")
@@ -56,6 +60,11 @@ _BBCODE_IMG_RE = re.compile(r"\[img\].*?\[/img\]", re.IGNORECASE | re.DOTALL)
 _BBCODE_TAG_RE = re.compile(r"\[/?[a-zA-Z0-9*]+(?:=[^\]]*)?\]")
 _EXCESS_NEWLINES_RE = re.compile(r"\n{3,}")
 _PAGE_PARAM_RE = re.compile(r"[?&]p=(\d+)")
+_SSR_SCRIPT_RE = re.compile(
+    r'<script[^>]*\bid=["\']valve-ssr-data["\'][^>]*>(.*?)</script>',
+    re.DOTALL | re.IGNORECASE,
+)
+_FILE_ID_LINK_RE = re.compile(r"sharedfiles/filedetails/\?id=(\d{6,12})")
 
 
 @dataclass(frozen=True)
@@ -141,18 +150,24 @@ def build_browse_url(
     rating: str = "Everyone",
 ) -> str:
     """Build a Steam Community Workshop browse URL for Wallpaper Engine."""
+    sort_val = sort or "trend"
     params: list[tuple[str, str]] = [
         ("appid", WORKSHOP_APP_ID),
-        ("browsesort", sort or "trend"),
+        ("browsesort", sort_val),
         ("section", "readytouseitems"),
-        ("actualsort", sort or "trend"),
+        ("actualsort", sort_val),
         ("p", str(max(1, int(page)))),
     ]
+    if sort_val == "trend":
+        params.append(("days", "7"))
+    elif sort_val in ("toprated", "totaluniquesubscribers"):
+        params.append(("days", "-1"))
     q = query.strip()
     if q:
         params.append(("searchtext", q))
     if category and category != "All":
-        params.append(("requiredtags[]", category))
+        mapped_cat = WORKSHOP_CATEGORY_TAG_MAP.get(category, category)
+        params.append(("requiredtags[]", mapped_cat))
     if rating and rating != "All":
         params.append(("requiredtags[]", rating))
     return f"{WORKSHOP_BROWSE_ENDPOINT}?{urlencode(params)}"
@@ -285,8 +300,109 @@ class _WorkshopBrowseParser(HTMLParser):
                 )
 
 
+def _parse_ssr_result_entry(entry: dict[str, object]) -> WorkshopItem | None:
+    """Parse a single Steam SSR workshop_browse result or details API entry."""
+    wid = str(entry.get("publishedfileid") or "").strip()
+    if not wid:
+        return None
+    raw_tags = entry.get("tags")
+    tags: list[str] = []
+    if isinstance(raw_tags, list):
+        for t in raw_tags:
+            if isinstance(t, dict):
+                tag_name = str(t.get("tag") or t.get("display_name") or "").strip()
+                if tag_name:
+                    tags.append(tag_name)
+            elif isinstance(t, str) and t.strip():
+                tags.append(t.strip())
+
+    def _int(key: str) -> int:
+        try:
+            return max(0, int(entry.get(key, 0) or 0))
+        except (TypeError, ValueError):
+            return 0
+
+    desc_raw = entry.get("description") or entry.get("short_description") or ""
+    return WorkshopItem(
+        id=wid,
+        title=str(entry.get("title") or wid).strip(),
+        preview_url=str(entry.get("preview_url") or "").strip(),
+        wallpaper_type=_infer_type_from_tags(tags),
+        tags=tuple(tags),
+        description=strip_bbcode(str(desc_raw)),
+        file_size=_int("file_size"),
+        subscriptions=_int("subscriptions"),
+        favorited=_int("favorited"),
+        views=_int("views"),
+        time_updated=_int("time_updated"),
+    )
+
+
+def _parse_ssr_browse_json(
+    html: str, *, current_page: int = 1
+) -> tuple[list[WorkshopItem], bool] | None:
+    """Extract structured Workshop browse results from Steam's React SSR JSON payload."""
+    match = _SSR_SCRIPT_RE.search(html)
+    if match is None:
+        return None
+    try:
+        outer = json.loads(match.group(1))
+    except Exception:
+        return None
+    if not isinstance(outer, dict):
+        return None
+    render_ctx = outer.get("renderContext")
+    if not isinstance(render_ctx, dict):
+        return None
+    query_data = render_ctx.get("queryData")
+    if isinstance(query_data, str):
+        try:
+            query_data = json.loads(query_data)
+        except Exception:
+            return None
+    if not isinstance(query_data, dict):
+        return None
+    queries = query_data.get("queries")
+    if not isinstance(queries, list):
+        return None
+
+    for query in queries:
+        if not isinstance(query, dict):
+            continue
+        state = query.get("state")
+        data = state.get("data") if isinstance(state, dict) else None
+        if not isinstance(data, dict) or not isinstance(data.get("results"), list):
+            continue
+
+        seen: set[str] = set()
+        items: list[WorkshopItem] = []
+        for entry in data["results"]:
+            if not isinstance(entry, dict):
+                continue
+            item = _parse_ssr_result_entry(entry)
+            if item is not None and item.id not in seen:
+                seen.add(item.id)
+                items.append(item)
+
+        try:
+            cur_p = int(data.get("current_page", current_page) or current_page)
+        except (TypeError, ValueError):
+            cur_p = current_page
+        try:
+            total_p = int(data.get("total_pages", 1) or 1)
+        except (TypeError, ValueError):
+            total_p = 1
+        return items, (cur_p < total_p)
+
+    return None
+
+
 def parse_browse_html(html: str, *, current_page: int = 1) -> tuple[list[WorkshopItem], bool]:
-    """Parse Steam Workshop browse page HTML into (items, has_next)."""
+    """Parse Steam Workshop browse page HTML (React SSR JSON or legacy markup)."""
+    ssr = _parse_ssr_browse_json(html, current_page=current_page)
+    if ssr is not None:
+        return ssr
+
     parser = _WorkshopBrowseParser(current_page=current_page)
     parser.feed(html)
     parser.close()
@@ -310,37 +426,7 @@ def _infer_type_from_tags(tags: list[str]) -> str:
 def _parse_details_entry(entry: dict[str, object]) -> WorkshopItem | None:
     if int(entry.get("result", 0) or 0) != 1:
         return None
-    wid = str(entry.get("publishedfileid") or "").strip()
-    if not wid:
-        return None
-    raw_tags = entry.get("tags")
-    tags: list[str] = []
-    if isinstance(raw_tags, list):
-        for t in raw_tags:
-            if isinstance(t, dict) and t.get("tag"):
-                tags.append(str(t["tag"]).strip())
-            elif isinstance(t, str) and t.strip():
-                tags.append(t.strip())
-
-    def _int(key: str) -> int:
-        try:
-            return max(0, int(entry.get(key, 0) or 0))
-        except (TypeError, ValueError):
-            return 0
-
-    return WorkshopItem(
-        id=wid,
-        title=str(entry.get("title") or wid).strip(),
-        preview_url=str(entry.get("preview_url") or "").strip(),
-        wallpaper_type=_infer_type_from_tags(tags),
-        tags=tuple(tags),
-        description=strip_bbcode(str(entry.get("description") or "")),
-        file_size=_int("file_size"),
-        subscriptions=_int("subscriptions"),
-        favorited=_int("favorited"),
-        views=_int("views"),
-        time_updated=_int("time_updated"),
-    )
+    return _parse_ssr_result_entry(entry)
 
 
 def fetch_item_details(ids: list[str], *, timeout: float = 8.0) -> dict[str, WorkshopItem]:
@@ -399,7 +485,23 @@ def browse_workshop(
         html = resp.read().decode("utf-8", errors="ignore")
 
     items, has_next = parse_browse_html(html, current_page=page)
-    if enrich and items:
+
+    # Tertiary fallback if neither SSR JSON nor legacy cards matched but item links exist
+    if not items:
+        fallback_ids = list(dict.fromkeys(_FILE_ID_LINK_RE.findall(html)))[:30]
+        if fallback_ids:
+            try:
+                details_map = fetch_item_details(fallback_ids, timeout=min(timeout, 8.0))
+                items = [details_map[wid] for wid in fallback_ids if wid in details_map]
+                has_next = len(fallback_ids) >= 24
+                return items, has_next
+            except Exception:
+                pass
+
+    already_enriched = bool(items) and any(
+        it.tags or it.subscriptions > 0 or it.file_size > 0 for it in items
+    )
+    if enrich and items and not already_enriched:
         try:
             details_map = fetch_item_details([it.id for it in items], timeout=min(timeout, 8.0))
             merged: list[WorkshopItem] = []

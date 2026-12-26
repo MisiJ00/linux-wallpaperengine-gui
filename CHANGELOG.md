@@ -15,6 +15,7 @@ All notable changes to **Linux Wallpaper Engine GUI** are documented in this fil
 - **Comprehensive edge-case test suite:** Added `tests/test_edge_cases.py`, `tests/test_wallpaper_card.py`, and `tests/test_workshop.py` bringing total coverage to 96 tests.
 
 ### Fixed
+- **Steam Workshop React SSR parsing & `4K` tag:** Updated `src/we_gui/workshop.py` to parse Steam's new `<script id="valve-ssr-data">` JSON payload (`renderContext.queryData`), skip redundant `GetPublishedFileDetails` calls when metadata is already embedded, add a link-ID fallback, pass `days=7`/`days=-1`, and map the `4K` category chip to Steam's official `3840 x 2160` tag.
 - **Hover layout flicker on gallery cards:** Replaced direct `Gtk.Picture.set_paintable()` texture swaps with a fixed-size `CoverThumbnailPaintable` (`Gdk.PaintableFlags.SIZE`) that cover-crops via `Graphene.Rect` and only emits `invalidate-contents`, preventing homogeneous `Gtk.FlowBox` relayout oscillation when hovering animated GIF or non-16:9 previews. Also kept GIF frame scaling proportional.
 - `WallpaperEngineController.is_paused()` now detects externally `SIGSTOP`-paused processes via `/proc/<pid>/stat` state `T`/`t`, fixing headless `--toggle-pause`.
 - Re-applying a wallpaper while auto-paused preserves active auto-pause reasons and clears stale `manual` pause state on `_on_apply_done()`.
