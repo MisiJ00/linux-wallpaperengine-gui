@@ -75,7 +75,7 @@ class ProfilesDialog(Adw.Window):
         # Save current setup group
         save_group = Adw.PreferencesGroup(
             title="Save current setup",
-            description="Snapshots active wallpapers, audio source, playlists, and span mode.",
+            description="Snapshots active wallpapers, audio source, playlists, and span mode",
         )
         self._name_entry = Adw.EntryRow(title="Profile name")
         self._name_entry.set_show_apply_button(False)

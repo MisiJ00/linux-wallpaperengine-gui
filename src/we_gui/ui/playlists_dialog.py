@@ -190,7 +190,7 @@ class PlaylistsDialog(Adw.Window):
         self._empty_box.set_vexpand(True)
         self._empty_box.set_icon_name("view-list-symbolic")
         self._empty_box.set_title("No playlists yet")
-        self._empty_box.set_description("Create a playlist to rotate wallpapers automatically.")
+        self._empty_box.set_description("Create a playlist to rotate wallpapers automatically")
         empty_new_btn = Gtk.Button(label="Create playlist")
         empty_new_btn.add_css_class("suggested-action")
         empty_new_btn.set_halign(Gtk.Align.CENTER)

@@ -129,7 +129,7 @@ class WorkshopCard(Gtk.Box):
         title_lbl.add_css_class("card-title")
         title_lbl.set_xalign(0)
         title_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-        title_lbl.set_max_width_chars(18)
+        title_lbl.set_max_width_chars(20)
         title_lbl.set_lines(1)
         meta.append(title_lbl)
 
@@ -144,7 +144,7 @@ class WorkshopCard(Gtk.Box):
         sub_lbl.add_css_class("card-subtitle")
         sub_lbl.set_xalign(0)
         sub_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-        sub_lbl.set_max_width_chars(20)
+        sub_lbl.set_max_width_chars(22)
         meta.append(sub_lbl)
 
         self.append(meta)
@@ -265,12 +265,9 @@ class WorkshopView(Gtk.Box):
         # Row 2: Category pills
         cat_scroll = Gtk.ScrolledWindow()
         cat_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+        cat_scroll.add_css_class("workshop-cat-strip")
         cat_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         cat_bar.add_css_class("segmented-control")
-        cat_bar.set_margin_start(16)
-        cat_bar.set_margin_end(16)
-        cat_bar.set_margin_top(6)
-        cat_bar.set_margin_bottom(6)
         cat_bar.set_halign(Gtk.Align.START)
 
         first_cat: Gtk.ToggleButton | None = None
@@ -324,8 +321,8 @@ class WorkshopView(Gtk.Box):
         self._flowbox.set_valign(Gtk.Align.START)
         self._flowbox.set_max_children_per_line(12)
         self._flowbox.set_min_children_per_line(3)
-        self._flowbox.set_column_spacing(12)
-        self._flowbox.set_row_spacing(12)
+        self._flowbox.set_column_spacing(16)
+        self._flowbox.set_row_spacing(16)
         self._flowbox.set_homogeneous(True)
         self._flowbox.set_selection_mode(Gtk.SelectionMode.NONE)
         self._flowbox.set_activate_on_single_click(True)
@@ -441,7 +438,7 @@ class WorkshopView(Gtk.Box):
         root.append(self._insp_primary_btn)
 
         self._insp_hint = Gtk.Label(
-            label="Subscribing in Steam downloads it automatically into your Library."
+            label="Subscribing in Steam downloads it into your Library"
         )
         self._insp_hint.add_css_class("settings-hint")
         self._insp_hint.set_xalign(0)

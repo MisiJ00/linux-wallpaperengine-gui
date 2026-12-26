@@ -1,8 +1,8 @@
 /* Studio Operate-Mode Theme for Linux Wallpaper Engine GUI (GTK4 + Libadwaita) */
 
-/* Segmented control container (Linear / Adwaita style, nested radius: 8px outer / 6px inner) */
+/* Segmented controls (nested radius: 8px outer / 6px inner) */
 .segmented-control {
-    background-color: alpha(@window_fg_color, 0.06);
+    background-color: alpha(@window_fg_color, 0.055);
     border: 1px solid alpha(@window_fg_color, 0.08);
     border-radius: 8px;
     padding: 2px;
@@ -28,8 +28,9 @@
 
 .segmented-btn:checked {
     background-color: @card_bg_color;
-    border-color: alpha(@window_fg_color, 0.10);
+    border-color: alpha(@window_fg_color, 0.12);
     color: @window_fg_color;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
 }
 
 .segmented-btn:focus-visible {
@@ -39,7 +40,7 @@
 
 /* Header inline search */
 .header-search {
-    min-width: 220px;
+    min-width: 196px;
     border-radius: 8px;
 }
 
@@ -50,8 +51,13 @@
     background-color: alpha(@window_fg_color, 0.015);
 }
 
+.toolbar-sep {
+    margin: 4px 2px;
+    opacity: 0.45;
+}
+
 .filter-count {
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 400;
     opacity: 0.55;
     font-feature-settings: "tnum" 1;
@@ -64,238 +70,25 @@
     font-feature-settings: "tnum" 1;
 }
 
-/* Compact gallery grid */
-.wallpaper-flowbox {
-    padding: 16px;
-}
-
-.wallpaper-flowbox flowboxchild {
-    padding: 0;
-    border-radius: 10px;
-    background: transparent;
-}
-
-.wallpaper-flowbox flowboxchild:selected {
-    background: transparent;
-}
-
-.wallpaper-flowbox flowboxchild:focus-visible {
-    outline: 2px solid @accent_bg_color;
-    outline-offset: 2px;
-}
-
-.wallpaper-card {
-    background-color: @card_bg_color;
-    border-radius: 10px;
-    border: 1px solid alpha(@window_fg_color, 0.08);
-    transition: border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
-                background-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.wallpaper-card:hover {
-    border-color: alpha(@window_fg_color, 0.24);
-}
-
-.wallpaper-card.active {
-    border-color: @accent_bg_color;
-    box-shadow: 0 0 0 1px @accent_bg_color;
-}
-
-.preview-container {
-    background-color: alpha(@window_fg_color, 0.05);
-    border-top-left-radius: 9px;
-    border-top-right-radius: 9px;
-}
-
-.type-badge {
-    font-size: 12px;
-    font-weight: 500;
-    padding: 2px 6px;
-    border-radius: 4px;
-    margin: 6px;
-    color: rgba(255, 255, 255, 0.90);
-    background-color: rgba(16, 16, 18, 0.72);
-    border: 1px solid rgba(255, 255, 255, 0.10);
-}
-
-.active-chip {
-    padding: 2px 6px;
-    border-radius: 4px;
-    margin: 6px;
-    background-color: rgba(16, 16, 18, 0.82);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-}
-
-.active-chip-label {
-    font-size: 12px;
-    font-weight: 500;
-    color: rgba(255, 255, 255, 0.96);
-}
-
-.live-dot {
-    min-width: 6px;
-    min-height: 6px;
-    border-radius: 3px;
-    background-color: @accent_bg_color;
-}
-
-.card-meta {
-    padding: 8px;
-}
-
-.card-title {
-    font-weight: 500;
-    font-size: 13px;
-}
-
-.card-subtitle {
-    font-size: 12px;
-    font-weight: 400;
-    opacity: 0.60;
-    font-feature-settings: "tnum" 1;
-}
-
-/* Right Inspector Sidebar */
-.inspector-sidebar {
-    background-color: @sidebar_bg_color;
-    border-left: 1px solid @borders;
-}
-
-.inspector-content {
-    padding: 16px;
-}
-
-.inspector-preview {
-    background-color: alpha(@window_fg_color, 0.05);
-    border-radius: 8px;
-    border: 1px solid alpha(@window_fg_color, 0.08);
-}
-
-.inspector-title {
-    font-size: 15px;
-    font-weight: 500;
-}
-
-.inspector-meta {
-    font-size: 12px;
-    font-weight: 400;
-    opacity: 0.62;
-    font-feature-settings: "tnum" 1;
-}
-
-.inspector-tag {
-    font-size: 12px;
-    font-weight: 400;
-    padding: 2px 8px;
-    border-radius: 6px;
-    background-color: alpha(@window_fg_color, 0.06);
-    border: 1px solid alpha(@window_fg_color, 0.06);
-    opacity: 0.80;
-}
-
-.inspector-group {
-    background-color: alpha(@window_fg_color, 0.03);
-    border: 1px solid alpha(@window_fg_color, 0.07);
-    border-radius: 10px;
-    padding: 12px;
-}
-
-.inspector-section-title {
-    font-size: 12px;
-    font-weight: 500;
-    opacity: 0.60;
-}
-
-.settings-label {
-    font-size: 13px;
-    font-weight: 400;
-}
-
-.settings-value {
-    font-size: 12px;
-    font-weight: 500;
-    opacity: 0.72;
-    font-feature-settings: "tnum" 1;
-}
-
-.settings-hint {
-    font-size: 12px;
-    font-weight: 400;
-    opacity: 0.55;
-}
-
-.action-btn {
-    border-radius: 8px;
-    padding: 6px 12px;
-    font-size: 13px;
-    font-weight: 500;
-}
-
-.favorite-chip {
-    padding: 4px;
-    border-radius: 4px;
-    margin: 6px;
-    color: rgba(255, 255, 255, 0.94);
-    background-color: rgba(16, 16, 18, 0.78);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-}
-
-.sort-dropdown {
-    min-height: 28px;
-    font-size: 12px;
-    font-weight: 500;
-}
-
-.inspector-expander {
-    margin-top: 4px;
-}
-
-.inspector-expander title {
-    font-size: 12px;
-    font-weight: 500;
-    opacity: 0.80;
-}
-
-.playlist-pill {
-    font-size: 12px;
-    font-weight: 500;
-    padding: 2px 8px;
-    border-radius: 6px;
-    background-color: alpha(@accent_bg_color, 0.14);
-    color: @window_fg_color;
-    font-feature-settings: "tnum" 1;
-}
-
-.workshop-pagination {
-    padding: 10px 16px;
-    border-top: 1px solid @borders;
-    background-color: alpha(@window_fg_color, 0.015);
-}
-
-.workshop-desc {
-    font-size: 12px;
-    font-weight: 400;
-    opacity: 0.78;
-}
-
-/* Multi-monitor startup overview bar */
+/* Multi-monitor startup overview bar (blends into canvas, no 3rd stacked border) */
 .display-overview-bar {
-    padding: 8px 16px;
-    border-bottom: 1px solid @borders;
-    background-color: alpha(@window_fg_color, 0.02);
+    padding: 12px 20px 4px 20px;
+    background: transparent;
 }
 
 .display-tile {
     background-color: @card_bg_color;
-    border: 1px solid alpha(@window_fg_color, 0.09);
-    border-radius: 10px;
-    padding: 6px 10px 6px 6px;
+    border: 1px solid alpha(@window_fg_color, 0.08);
+    border-radius: 12px;
+    padding: 6px 12px 6px 6px;
     transition: border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
-                background-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+                background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+                box-shadow 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .display-tile:hover {
-    border-color: alpha(@window_fg_color, 0.24);
+    border-color: alpha(@window_fg_color, 0.22);
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.12);
 }
 
 .display-tile.selected {
@@ -303,9 +96,14 @@
     box-shadow: 0 0 0 1px @accent_bg_color;
 }
 
+.display-tile:focus-visible {
+    outline: 2px solid @accent_bg_color;
+    outline-offset: 2px;
+}
+
 .display-tile-preview {
     background-color: alpha(@window_fg_color, 0.06);
-    border-radius: 6px;
+    border-radius: 7px;
     border: 1px solid alpha(@window_fg_color, 0.08);
 }
 
@@ -325,7 +123,7 @@
 .display-tile-wp {
     font-size: 12px;
     font-weight: 400;
-    opacity: 0.74;
+    opacity: 0.72;
 }
 
 .display-overview-collapsed {
@@ -333,4 +131,246 @@
     font-weight: 400;
     opacity: 0.72;
     font-feature-settings: "tnum" 1;
+}
+
+/* Gallery grid (nested radius: 12px card / 11px preview / 6px badges) */
+.wallpaper-flowbox {
+    padding: 16px 20px 24px 20px;
+}
+
+.wallpaper-flowbox flowboxchild {
+    padding: 0;
+    border-radius: 12px;
+    background: transparent;
+}
+
+.wallpaper-flowbox flowboxchild:selected {
+    background: transparent;
+}
+
+.wallpaper-flowbox flowboxchild:focus-visible {
+    outline: 2px solid @accent_bg_color;
+    outline-offset: 2px;
+}
+
+.wallpaper-card {
+    background-color: @card_bg_color;
+    border-radius: 12px;
+    border: 1px solid alpha(@window_fg_color, 0.08);
+    transition: border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+                background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+                box-shadow 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.wallpaper-card:hover {
+    border-color: alpha(@window_fg_color, 0.22);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+}
+
+.wallpaper-card.active {
+    border-color: @accent_bg_color;
+    box-shadow: 0 0 0 1px @accent_bg_color;
+}
+
+.preview-container {
+    background-color: alpha(@window_fg_color, 0.05);
+    border-top-left-radius: 11px;
+    border-top-right-radius: 11px;
+    border-bottom: 1px solid alpha(@window_fg_color, 0.06);
+}
+
+.type-badge {
+    font-size: 11px;
+    font-weight: 500;
+    padding: 2px 6px;
+    border-radius: 6px;
+    margin: 8px;
+    color: rgba(255, 255, 255, 0.90);
+    background-color: rgba(12, 12, 14, 0.76);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.active-chip {
+    padding: 2px 6px;
+    border-radius: 6px;
+    margin: 8px;
+    background-color: rgba(12, 12, 14, 0.80);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.active-chip-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.96);
+}
+
+.favorite-chip {
+    padding: 4px;
+    border-radius: 6px;
+    margin: 8px;
+    color: rgba(255, 255, 255, 0.94);
+    background-color: rgba(12, 12, 14, 0.76);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.live-dot {
+    min-width: 6px;
+    min-height: 6px;
+    border-radius: 3px;
+    background-color: @accent_bg_color;
+}
+
+.card-meta {
+    padding: 10px 12px;
+}
+
+.card-title {
+    font-weight: 500;
+    font-size: 13px;
+}
+
+.card-subtitle {
+    font-size: 12px;
+    font-weight: 400;
+    opacity: 0.58;
+    font-feature-settings: "tnum" 1;
+}
+
+/* Right Inspector Sidebar */
+.inspector-sidebar {
+    background-color: @sidebar_bg_color;
+    border-left: 1px solid @borders;
+}
+
+.inspector-content {
+    padding: 16px;
+}
+
+.inspector-preview {
+    background-color: alpha(@window_fg_color, 0.05);
+    border-radius: 10px;
+    border: 1px solid alpha(@window_fg_color, 0.08);
+}
+
+.inspector-title {
+    font-size: 15px;
+    font-weight: 500;
+}
+
+.inspector-meta {
+    font-size: 12px;
+    font-weight: 400;
+    opacity: 0.60;
+    font-feature-settings: "tnum" 1;
+}
+
+.inspector-tag {
+    font-size: 11px;
+    font-weight: 500;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background-color: alpha(@window_fg_color, 0.06);
+    border: 1px solid alpha(@window_fg_color, 0.06);
+    opacity: 0.80;
+}
+
+.inspector-utility-bar {
+    background-color: alpha(@window_fg_color, 0.04);
+    border: 1px solid alpha(@window_fg_color, 0.06);
+    border-radius: 8px;
+    padding: 2px;
+}
+
+.inspector-group {
+    background-color: alpha(@window_fg_color, 0.03);
+    border: 1px solid alpha(@window_fg_color, 0.07);
+    border-radius: 12px;
+    padding: 12px 14px;
+}
+
+.inspector-section-title {
+    font-size: 11px;
+    font-weight: 600;
+    opacity: 0.56;
+}
+
+.inspector-sep {
+    margin: 4px 0;
+    opacity: 0.50;
+}
+
+.settings-label {
+    font-size: 13px;
+    font-weight: 400;
+}
+
+.settings-value {
+    font-size: 12px;
+    font-weight: 500;
+    opacity: 0.72;
+    font-feature-settings: "tnum" 1;
+}
+
+.settings-hint {
+    font-size: 12px;
+    font-weight: 400;
+    opacity: 0.56;
+}
+
+.action-btn {
+    border-radius: 8px;
+    padding: 6px 12px;
+    min-height: 30px;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.action-btn:focus-visible {
+    outline: 2px solid @accent_bg_color;
+    outline-offset: 2px;
+}
+
+.sort-dropdown {
+    min-height: 28px;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.inspector-expander {
+    margin-top: 2px;
+}
+
+.inspector-expander title {
+    font-size: 12px;
+    font-weight: 500;
+    opacity: 0.80;
+}
+
+.playlist-pill {
+    font-size: 11px;
+    font-weight: 500;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background-color: alpha(@accent_bg_color, 0.14);
+    color: @window_fg_color;
+    font-feature-settings: "tnum" 1;
+}
+
+/* Workshop view */
+.workshop-cat-strip {
+    padding: 8px 20px;
+    border-bottom: 1px solid @borders;
+    background-color: alpha(@window_fg_color, 0.01);
+}
+
+.workshop-pagination {
+    padding: 12px 20px;
+    border-top: 1px solid @borders;
+    background-color: alpha(@window_fg_color, 0.015);
+}
+
+.workshop-desc {
+    font-size: 12px;
+    font-weight: 400;
+    opacity: 0.78;
 }

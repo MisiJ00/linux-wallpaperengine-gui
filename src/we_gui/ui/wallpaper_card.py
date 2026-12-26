@@ -16,8 +16,8 @@ from gi.repository import Gdk, GdkPixbuf, GLib, GObject, Graphene, Gtk, Pango  #
 
 from ..models import Wallpaper  # noqa: E402
 
-CARD_WIDTH = 172
-PREVIEW_HEIGHT = 97
+CARD_WIDTH = 184
+PREVIEW_HEIGHT = 104
 
 _SHUTDOWN_EVENT = threading.Event()
 _THUMBNAIL_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="we-thumb")
@@ -174,7 +174,7 @@ class WallpaperCard(Gtk.Box):
         title_label.add_css_class("card-title")
         title_label.set_xalign(0)
         title_label.set_ellipsize(Pango.EllipsizeMode.END)
-        title_label.set_max_width_chars(18)
+        title_label.set_max_width_chars(20)
         title_label.set_lines(1)
         meta.append(title_label)
 
@@ -185,7 +185,7 @@ class WallpaperCard(Gtk.Box):
         subtitle_label.add_css_class("card-subtitle")
         subtitle_label.set_xalign(0)
         subtitle_label.set_ellipsize(Pango.EllipsizeMode.END)
-        subtitle_label.set_max_width_chars(20)
+        subtitle_label.set_max_width_chars(22)
         meta.append(subtitle_label)
 
         self.append(meta)

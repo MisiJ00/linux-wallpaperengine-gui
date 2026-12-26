@@ -255,32 +255,35 @@ class MainWindow(Adw.ApplicationWindow):
         self._search_entry.connect("search-changed", self._on_search_changed)
         header.pack_start(self._search_entry)
 
-        self._refresh_btn = Gtk.Button(icon_name="view-refresh-symbolic")
-        self._refresh_btn.set_tooltip_text("Rescan Steam Workshop (Ctrl+R)")
-        self._refresh_btn.connect("clicked", lambda *_: self._refresh_wallpapers(show_toast=True))
-        header.pack_start(self._refresh_btn)
-
-        self._random_btn = Gtk.Button(icon_name="media-playlist-shuffle-symbolic")
-        self._random_btn.set_tooltip_text("Apply random wallpaper (Ctrl+Shift+R)")
-        self._random_btn.connect("clicked", self._on_random_wallpaper)
-        header.pack_start(self._random_btn)
-
-        playlists_btn = Gtk.Button(icon_name="view-list-symbolic")
-        playlists_btn.set_tooltip_text("Playlists & rotation (Ctrl+L)")
-        playlists_btn.connect("clicked", self._on_open_playlists_dialog)
-        header.pack_start(playlists_btn)
-
-        profiles_btn = Gtk.Button(icon_name="user-bookmarks-symbolic")
-        profiles_btn.set_tooltip_text("Profiles & presets (Ctrl+Shift+P)")
-        profiles_btn.connect("clicked", self._on_open_profiles_dialog)
-        header.pack_start(profiles_btn)
-
         # Center: segmented multi-monitor switcher
         self._monitor_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         self._monitor_box.add_css_class("segmented-control")
         header.set_title_widget(self._monitor_box)
 
-        # Right: inspector toggle & quick mute
+        # Right: primary menu, inspector toggle & quick mute
+        primary_menu = Gio.Menu()
+        sec_org = Gio.Menu()
+        sec_org.append("Playlists & rotation", "win.open-playlists")
+        sec_org.append("Profiles & presets", "win.open-profiles")
+        sec_org.append("Random wallpaper", "win.random-wallpaper")
+        primary_menu.append_section(None, sec_org)
+
+        sec_lib = Gio.Menu()
+        sec_lib.append("Import local media…", "win.import-local")
+        sec_lib.append("Rescan library", "win.rescan-workshop")
+        sec_lib.append("Setup & paths…", "win.open-setup")
+        primary_menu.append_section(None, sec_lib)
+
+        sec_app = Gio.Menu()
+        sec_app.append("Keyboard shortcuts", "win.show-shortcuts")
+        sec_app.append("Quit", "win.quit-app")
+        primary_menu.append_section(None, sec_app)
+
+        menu_btn = Gtk.MenuButton(icon_name="open-menu-symbolic")
+        menu_btn.set_menu_model(primary_menu)
+        menu_btn.set_tooltip_text("Main menu")
+        header.pack_end(menu_btn)
+
         self._inspector_toggle = Gtk.ToggleButton(icon_name="sidebar-show-right-symbolic")
         self._inspector_toggle.set_tooltip_text("Toggle wallpaper settings")
         header.pack_end(self._inspector_toggle)
@@ -313,7 +316,7 @@ class MainWindow(Adw.ApplicationWindow):
         first_btn: Gtk.ToggleButton | None = None
         for key, label in (
             ("all", "All"),
-            ("favorites", "★"),
+            ("favorites", ""),
             ("scene", "Scene"),
             ("video", "Video"),
             ("web", "Web"),
@@ -321,14 +324,18 @@ class MainWindow(Adw.ApplicationWindow):
         ):
             btn = Gtk.ToggleButton()
             btn.add_css_class("segmented-btn")
-            if key == "favorites":
-                btn.set_tooltip_text("Favorites")
 
             btn_content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            text_lbl = Gtk.Label(label=label)
+            if key == "favorites":
+                btn.set_tooltip_text("Favorites")
+                fav_icon = Gtk.Image.new_from_icon_name("starred-symbolic")
+                fav_icon.set_pixel_size(13)
+                btn_content.append(fav_icon)
+            else:
+                text_lbl = Gtk.Label(label=label)
+                btn_content.append(text_lbl)
             count_lbl = Gtk.Label(label="0")
             count_lbl.add_css_class("filter-count")
-            btn_content.append(text_lbl)
             btn_content.append(count_lbl)
             btn.set_child(btn_content)
 
@@ -361,10 +368,34 @@ class MainWindow(Adw.ApplicationWindow):
         self._audio_source_box.add_css_class("segmented-control")
         strip.set_center_widget(self._audio_source_box)
 
-        right_strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        right_strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+
         self._status_summary = Gtk.Label(label="")
         self._status_summary.add_css_class("status-summary")
+        self._status_summary.set_margin_end(6)
         right_strip.append(self._status_summary)
+
+        random_btn = Gtk.Button(icon_name="media-playlist-shuffle-symbolic")
+        random_btn.add_css_class("flat")
+        random_btn.set_tooltip_text("Apply random wallpaper (Ctrl+Shift+R)")
+        random_btn.connect("clicked", self._on_random_wallpaper)
+        right_strip.append(random_btn)
+
+        playlists_btn = Gtk.Button(icon_name="view-list-symbolic")
+        playlists_btn.add_css_class("flat")
+        playlists_btn.set_tooltip_text("Playlists & rotation (Ctrl+L)")
+        playlists_btn.connect("clicked", self._on_open_playlists_dialog)
+        right_strip.append(playlists_btn)
+
+        profiles_btn = Gtk.Button(icon_name="user-bookmarks-symbolic")
+        profiles_btn.add_css_class("flat")
+        profiles_btn.set_tooltip_text("Profiles & presets (Ctrl+Shift+P)")
+        profiles_btn.connect("clicked", self._on_open_profiles_dialog)
+        right_strip.append(profiles_btn)
+
+        strip_sep = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
+        strip_sep.add_css_class("toolbar-sep")
+        right_strip.append(strip_sep)
 
         self._stop_all_button = Gtk.Button(label="Stop all")
         self._stop_all_button.add_css_class("flat")
@@ -410,8 +441,8 @@ class MainWindow(Adw.ApplicationWindow):
         self._flowbox.set_valign(Gtk.Align.START)
         self._flowbox.set_max_children_per_line(12)
         self._flowbox.set_min_children_per_line(3)
-        self._flowbox.set_column_spacing(12)
-        self._flowbox.set_row_spacing(12)
+        self._flowbox.set_column_spacing(16)
+        self._flowbox.set_row_spacing(16)
         self._flowbox.set_homogeneous(True)
         self._flowbox.set_selection_mode(Gtk.SelectionMode.NONE)
         self._flowbox.set_activate_on_single_click(True)
@@ -426,7 +457,7 @@ class MainWindow(Adw.ApplicationWindow):
         empty_page.set_icon_name("folder-pictures-symbolic")
         empty_page.set_title("No wallpapers found")
         empty_page.set_description(
-            "Subscribe to items in Steam Workshop for Wallpaper Engine (App ID 431960), then rescan."
+            "Subscribe to items in Steam Workshop for Wallpaper Engine (App ID 431960), then rescan"
         )
         empty_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         empty_actions.set_halign(Gtk.Align.CENTER)
@@ -565,38 +596,49 @@ class MainWindow(Adw.ApplicationWindow):
         self._inspector_tags_box.set_visible(False)
         identity_box.append(self._inspector_tags_box)
 
-        self._inspector_quick_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        self._inspector_quick_actions.set_margin_top(6)
-        self._inspector_quick_actions.set_visible(False)
+        self._inspector_multi_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self._inspector_multi_actions.set_homogeneous(True)
+        self._inspector_multi_actions.set_margin_top(8)
+        self._inspector_multi_actions.set_visible(False)
 
         self._apply_all_btn = Gtk.Button(label="Apply to all")
-        self._apply_all_btn.add_css_class("flat")
         self._apply_all_btn.add_css_class("action-btn")
+        self._apply_all_btn.set_hexpand(True)
         self._apply_all_btn.set_tooltip_text("Apply this wallpaper to all connected displays")
         self._apply_all_btn.connect("clicked", self._on_apply_to_all_clicked)
-        self._inspector_quick_actions.append(self._apply_all_btn)
+        self._inspector_multi_actions.append(self._apply_all_btn)
 
         self._span_btn = Gtk.Button(label="Span")
-        self._span_btn.add_css_class("flat")
         self._span_btn.add_css_class("action-btn")
+        self._span_btn.set_hexpand(True)
         self._span_btn.set_tooltip_text("Span this wallpaper across all connected displays")
         self._span_btn.connect("clicked", self._on_span_clicked)
-        self._inspector_quick_actions.append(self._span_btn)
+        self._inspector_multi_actions.append(self._span_btn)
+        identity_box.append(self._inspector_multi_actions)
+
+        self._inspector_utility_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        self._inspector_utility_bar.add_css_class("inspector-utility-bar")
+        self._inspector_utility_bar.set_homogeneous(True)
+        self._inspector_utility_bar.set_margin_top(6)
+        self._inspector_utility_bar.set_visible(False)
 
         open_folder_btn = Gtk.Button(icon_name="folder-open-symbolic")
         open_folder_btn.add_css_class("flat")
+        open_folder_btn.set_hexpand(True)
         open_folder_btn.set_tooltip_text("Open wallpaper folder")
         open_folder_btn.connect("clicked", self._on_open_wallpaper_folder)
-        self._inspector_quick_actions.append(open_folder_btn)
+        self._inspector_utility_bar.append(open_folder_btn)
 
         self._open_workshop_btn = Gtk.Button(icon_name="external-link-symbolic")
         self._open_workshop_btn.add_css_class("flat")
+        self._open_workshop_btn.set_hexpand(True)
         self._open_workshop_btn.set_tooltip_text("Open in Steam Workshop")
         self._open_workshop_btn.connect("clicked", self._on_open_wallpaper_workshop)
-        self._inspector_quick_actions.append(self._open_workshop_btn)
+        self._inspector_utility_bar.append(self._open_workshop_btn)
 
         self._inspector_playlist_btn = Gtk.MenuButton(icon_name="list-add-symbolic")
         self._inspector_playlist_btn.add_css_class("flat")
+        self._inspector_playlist_btn.set_hexpand(True)
         self._inspector_playlist_btn.set_tooltip_text("Add or remove from playlists")
         self._inspector_playlist_popover = Gtk.Popover()
         self._inspector_playlist_popover_box = Gtk.Box(
@@ -610,16 +652,17 @@ class MainWindow(Adw.ApplicationWindow):
         self._inspector_playlist_popover.connect("show", self._populate_inspector_playlist_popover)
         self._inspector_playlist_btn.set_popover(self._inspector_playlist_popover)
         self._inspector_playlist_btn.set_visible(False)
-        self._inspector_quick_actions.append(self._inspector_playlist_btn)
+        self._inspector_utility_bar.append(self._inspector_playlist_btn)
 
         self._delete_local_btn = Gtk.Button(icon_name="user-trash-symbolic")
         self._delete_local_btn.add_css_class("flat")
+        self._delete_local_btn.set_hexpand(True)
         self._delete_local_btn.set_tooltip_text("Delete imported local wallpaper")
         self._delete_local_btn.connect("clicked", self._on_delete_local_clicked)
         self._delete_local_btn.set_visible(False)
-        self._inspector_quick_actions.append(self._delete_local_btn)
+        self._inspector_utility_bar.append(self._delete_local_btn)
 
-        identity_box.append(self._inspector_quick_actions)
+        identity_box.append(self._inspector_utility_bar)
         root.append(identity_box)
 
         # Group 1: Audio (live PipeWire/PulseAudio control)
@@ -895,7 +938,14 @@ class MainWindow(Adw.ApplicationWindow):
         ap_box.append(ap_apps_row)
 
         auto_pause_expander.set_child(ap_box)
+        session_sep_1 = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+        session_sep_1.add_css_class("inspector-sep")
+        session_group.append(session_sep_1)
         session_group.append(auto_pause_expander)
+
+        session_sep_2 = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+        session_sep_2.add_css_class("inspector-sep")
+        session_group.append(session_sep_2)
 
         setup_btn = Gtk.Button(label="Setup & paths…")
         setup_btn.add_css_class("action-btn")
@@ -956,14 +1006,41 @@ class MainWindow(Adw.ApplicationWindow):
             ("open-playlists", ["<Control>l"], self._on_open_playlists_dialog),
             ("open-profiles", ["<Control><Shift>p"], self._on_open_profiles_dialog),
             ("toggle-workshop", ["<Control><Shift>w"], self._on_shortcut_workshop),
+            ("import-local", [], self._on_import_local_media),
+            ("open-setup", [], self._on_open_setup_assistant),
+            ("show-shortcuts", ["<Control>question"], self._on_show_shortcuts),
             ("quit-app", ["<Control>q"], self._on_quit_app),
         ]
         for name, accels, callback in shortcuts:
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", callback)
             self.add_action(action)
-            if app is not None:
+            if app is not None and accels:
                 app.set_accels_for_action(f"win.{name}", accels)
+
+    def _on_show_shortcuts(self, *_args: object) -> None:
+        if not hasattr(Adw, "ShortcutsDialog"):
+            return
+        dlg = Adw.ShortcutsDialog()
+        nav = Adw.ShortcutsSection(title="Navigation")
+        nav.add(Adw.ShortcutsItem(title="Focus search", accelerator="<Control>f"))
+        nav.add(Adw.ShortcutsItem(title="Switch Library / Workshop", accelerator="<Control><Shift>w"))
+        nav.add(Adw.ShortcutsItem(title="Rescan library", accelerator="<Control>r"))
+        nav.add(Adw.ShortcutsItem(title="Keyboard shortcuts", accelerator="<Control>question"))
+        dlg.add(nav)
+
+        playback = Adw.ShortcutsSection(title="Playback")
+        playback.add(Adw.ShortcutsItem(title="Toggle mute", accelerator="<Control>m"))
+        playback.add(Adw.ShortcutsItem(title="Pause / resume", accelerator="<Control>p"))
+        playback.add(Adw.ShortcutsItem(title="Random wallpaper", accelerator="<Control><Shift>r"))
+        dlg.add(playback)
+
+        org = Adw.ShortcutsSection(title="Organization")
+        org.add(Adw.ShortcutsItem(title="Playlists & rotation", accelerator="<Control>l"))
+        org.add(Adw.ShortcutsItem(title="Profiles & presets", accelerator="<Control><Shift>p"))
+        org.add(Adw.ShortcutsItem(title="Quit", accelerator="<Control>q"))
+        dlg.add(org)
+        dlg.present(self)
 
     def _on_shortcut_mute(self, *_args: object) -> None:
         self._mute_button.set_active(not self._mute_button.get_active())
@@ -985,8 +1062,6 @@ class MainWindow(Adw.ApplicationWindow):
         self._root_view_stack.set_visible_child_name(mode)
         self._library_strip.set_visible(is_lib)
         self._search_entry.set_visible(is_lib)
-        self._refresh_btn.set_visible(is_lib)
-        self._random_btn.set_visible(is_lib)
         self._inspector_toggle.set_visible(is_lib)
         if not is_lib:
             self._workshop_view.set_target_monitor(self._selected_monitor)
@@ -1560,9 +1635,8 @@ class MainWindow(Adw.ApplicationWindow):
                 self._inspector_fav_btn.set_icon_name(
                     "starred-symbolic" if is_fav else "non-starred-symbolic"
                 )
-                self._inspector_quick_actions.set_visible(True)
-                self._apply_all_btn.set_visible(len(self._monitors) > 1)
-                self._span_btn.set_visible(len(self._monitors) > 1)
+                self._inspector_multi_actions.set_visible(len(self._monitors) > 1)
+                self._inspector_utility_bar.set_visible(True)
                 self._open_workshop_btn.set_visible(active_wp.id.isdigit())
                 self._inspector_playlist_btn.set_visible(bool(self._config.playlists))
                 self._delete_local_btn.set_visible(is_local_wallpaper(active_wp))
@@ -1571,7 +1645,8 @@ class MainWindow(Adw.ApplicationWindow):
                 self._inspector_meta.set_label(f"Display {self._selected_monitor}")
                 self._inspector_status_chip.set_visible(False)
                 self._inspector_fav_btn.set_visible(False)
-                self._inspector_quick_actions.set_visible(False)
+                self._inspector_multi_actions.set_visible(False)
+                self._inspector_utility_bar.set_visible(False)
 
             cfg = self._current_settings()
             is_audio_owner = bool(self._config.audio_monitor) and (

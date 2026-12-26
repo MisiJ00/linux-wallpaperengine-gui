@@ -90,7 +90,7 @@ class SetupAssistantDialog(Adw.Window):
         # 2. Engine binary path group
         binary_group = Adw.PreferencesGroup(
             title="Engine binary",
-            description="Leave empty to auto-detect linux-wallpaperengine from PATH.",
+            description="Leave empty to auto-detect linux-wallpaperengine from PATH",
         )
 
         self._binary_entry = Adw.EntryRow(title="Custom binary path")
@@ -117,7 +117,7 @@ class SetupAssistantDialog(Adw.Window):
         # 3. Custom Workshop directories group
         self._dirs_group = Adw.PreferencesGroup(
             title="Extra Workshop directories",
-            description="Optional folders if your Steam library is mounted in a custom location.",
+            description="Optional folders if your Steam library is mounted in a custom location",
         )
         add_dir_btn = Gtk.Button(label="Add folder")
         add_dir_btn.add_css_class("flat")
@@ -130,7 +130,7 @@ class SetupAssistantDialog(Adw.Window):
         # 4. Build instructions helper (collapsed-style reference card)
         install_group = Adw.PreferencesGroup(
             title="Build linux-wallpaperengine from source",
-            description="If the binary is not installed yet, run these commands in a terminal.",
+            description="If the binary is not installed yet, run these commands in a terminal",
         )
 
         copy_btn = Gtk.Button(icon_name="edit-copy-symbolic")

@@ -16,8 +16,8 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango  # noqa: E402
 from ..models import Monitor, Wallpaper  # noqa: E402
 from .wallpaper_card import CoverThumbnailPaintable, _SHUTDOWN_EVENT, _THUMBNAIL_EXECUTOR  # noqa: E402
 
-TILE_PREVIEW_W = 80
-TILE_PREVIEW_H = 45
+TILE_PREVIEW_W = 88
+TILE_PREVIEW_H = 50
 
 
 def sort_monitors_spatial(monitors: list[Monitor]) -> list[Monitor]:
@@ -119,7 +119,7 @@ class DisplayTile(Gtk.Button):
         self._wp_lbl.add_css_class("display-tile-wp")
         self._wp_lbl.set_xalign(0)
         self._wp_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-        self._wp_lbl.set_max_width_chars(20)
+        self._wp_lbl.set_max_width_chars(22)
         info.append(self._wp_lbl)
 
         row.append(info)
