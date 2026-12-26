@@ -31,6 +31,12 @@ from ..models import (  # noqa: E402
     WallpaperProperty,
     WallpaperSettings,
 )
+from ..importer import (  # noqa: E402
+    SUPPORTED_MEDIA_EXTENSIONS,
+    delete_local_wallpaper,
+    import_local_media,
+    is_local_wallpaper,
+)
 from ..playlists import get_playlist, pick_next_wallpaper, toggle_wallpaper_in_playlist  # noqa: E402
 from ..profiles import get_profile, resolve_profile_assignments  # noqa: E402
 from ..scanner import get_workshop_dirs, load_wallpaper_properties, scan_wallpapers  # noqa: E402
@@ -379,6 +385,10 @@ class MainWindow(Adw.ApplicationWindow):
         empty_browse.connect("clicked", self._on_browse_steam_workshop)
         empty_actions.append(empty_browse)
 
+        empty_import = Gtk.Button(label="Import local media")
+        empty_import.connect("clicked", self._on_import_local_media)
+        empty_actions.append(empty_import)
+
         empty_page.set_child(empty_actions)
         self._stack.add_named(empty_page, "empty")
 
@@ -518,6 +528,13 @@ class MainWindow(Adw.ApplicationWindow):
         self._inspector_playlist_btn.set_popover(self._inspector_playlist_popover)
         self._inspector_playlist_btn.set_visible(False)
         self._inspector_quick_actions.append(self._inspector_playlist_btn)
+
+        self._delete_local_btn = Gtk.Button(icon_name="user-trash-symbolic")
+        self._delete_local_btn.add_css_class("flat")
+        self._delete_local_btn.set_tooltip_text("Delete imported local wallpaper")
+        self._delete_local_btn.connect("clicked", self._on_delete_local_clicked)
+        self._delete_local_btn.set_visible(False)
+        self._inspector_quick_actions.append(self._delete_local_btn)
 
         identity_box.append(self._inspector_quick_actions)
         root.append(identity_box)
@@ -811,6 +828,14 @@ class MainWindow(Adw.ApplicationWindow):
         browse_ws_btn.connect("clicked", self._on_browse_steam_workshop)
         session_group.append(browse_ws_btn)
 
+        import_btn = Gtk.Button(label="Import local media…")
+        import_btn.add_css_class("action-btn")
+        import_btn.add_css_class("flat")
+        import_btn.set_halign(Gtk.Align.START)
+        import_btn.set_tooltip_text("Import a local video, GIF, or image file as a wallpaper")
+        import_btn.connect("clicked", self._on_import_local_media)
+        session_group.append(import_btn)
+
         root.append(session_group)
 
         # Footer actions
@@ -953,6 +978,99 @@ class MainWindow(Adw.ApplicationWindow):
 
     def _on_workshop_fs_change(self) -> None:
         self._refresh_wallpapers(show_toast=False, auto_triggered=True)
+
+    def _on_import_local_media(self, *_args: object) -> None:
+        dialog = Gtk.FileDialog(title="Import local video, GIF, or image")
+        media_filter = Gtk.FileFilter()
+        media_filter.set_name("Supported media (Video, GIF, Image)")
+        for ext in sorted(SUPPORTED_MEDIA_EXTENSIONS):
+            media_filter.add_pattern(f"*{ext}")
+            media_filter.add_pattern(f"*{ext.upper()}")
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(media_filter)
+        dialog.set_filters(filters)
+        dialog.set_default_filter(media_filter)
+        dialog.open(self, None, self._on_import_file_selected)
+
+    def _on_import_file_selected(
+        self, dialog: Gtk.FileDialog, result: Gio.AsyncResult
+    ) -> None:
+        try:
+            gfile = dialog.open_finish(result)
+        except Exception:
+            return
+        if gfile is None:
+            return
+        path_str = gfile.get_path()
+        if not path_str:
+            return
+        self._show_toast("Importing media…")
+
+        def worker() -> None:
+            try:
+                wp = import_local_media(Path(path_str))
+            except Exception as exc:
+                GLib.idle_add(self._on_import_done, None, str(exc))
+                return
+            GLib.idle_add(self._on_import_done, wp, None)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_import_done(self, wp: Wallpaper | None, error: str | None) -> bool:
+        if error:
+            self._show_toast(f"Import failed: {error}")
+            return False
+        if wp is not None:
+            self._show_toast(f"Imported {wp.title}")
+            self._refresh_wallpapers(show_toast=False)
+        return False
+
+    def _on_delete_local_clicked(self, *_args: object) -> None:
+        active_id = self._active_wallpaper_for(self._selected_monitor)
+        wp = self._wallpapers_by_id.get(active_id) if active_id else None
+        if wp is None or not is_local_wallpaper(wp):
+            return
+        dlg = Adw.AlertDialog.new(
+            f"Delete '{wp.title}'?",
+            "This permanently removes the imported local wallpaper files.",
+        )
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("delete", "Delete")
+        dlg.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
+        dlg.set_default_response("cancel")
+        dlg.set_close_response("cancel")
+        dlg.connect("response", self._on_delete_local_response, wp)
+        dlg.present(self)
+
+    def _on_delete_local_response(
+        self, _dlg: Adw.AlertDialog, response: str, wp: Wallpaper
+    ) -> None:
+        if response != "delete":
+            return
+        affected = [m for m, wid in self._config.active_wallpapers.items() if wid == wp.id]
+        for mon in affected:
+            self._engine.stop_monitor(mon)
+            self._config.active_wallpapers.pop(mon, None)
+            if self._config.audio_monitor == mon:
+                self._config.audio_monitor = ""
+        if self._config.span_wallpaper_id == wp.id:
+            self._config.span_mode = False
+            self._config.span_wallpaper_id = ""
+        if not self._config.active_wallpapers:
+            self._engine_running = False
+            self._pause_arbiter.clear_all()
+        if delete_local_wallpaper(wp):
+            if wp.id in self._config.favorites:
+                self._config.favorites.remove(wp.id)
+            self._config.wallpaper_settings.pop(wp.id, None)
+            for pl in self._config.playlists:
+                if wp.id in pl.wallpaper_ids:
+                    pl.wallpaper_ids = [w for w in pl.wallpaper_ids if w != wp.id]
+            save_config(self._config)
+            self._show_toast(f"Deleted {wp.title}")
+            self._refresh_wallpapers(show_toast=False)
+        else:
+            self._show_toast("Could not delete local wallpaper")
 
     def _on_browse_steam_workshop(self, *_args: object) -> None:
         if not open_steam_workshop():
@@ -1286,6 +1404,7 @@ class MainWindow(Adw.ApplicationWindow):
                 self._apply_all_btn.set_visible(len(self._monitors) > 1)
                 self._open_workshop_btn.set_visible(active_wp.id.isdigit())
                 self._inspector_playlist_btn.set_visible(bool(self._config.playlists))
+                self._delete_local_btn.set_visible(is_local_wallpaper(active_wp))
             else:
                 self._inspector_title.set_label("Default settings")
                 self._inspector_meta.set_label(f"Display {self._selected_monitor}")

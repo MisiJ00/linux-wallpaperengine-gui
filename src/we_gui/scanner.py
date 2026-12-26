@@ -112,13 +112,16 @@ def _parse_libraryfolders_vdf(vdf_path: Path) -> list[Path]:
 
 
 def get_workshop_dirs(custom_dirs: list[str] | None = None) -> list[Path]:
-    """Return deduplicated existing Steam Workshop directories."""
+    """Return deduplicated existing Steam Workshop and local wallpaper directories."""
+    from .importer import get_local_wallpapers_dir
+
     seen: set[Path] = set()
     result: list[Path] = []
 
     candidates: list[Path] = list(DEFAULT_STEAM_WORKSHOP_DIRS)
     for steam_root in DEFAULT_STEAM_ROOTS:
         candidates.extend(_parse_libraryfolders_vdf(steam_root / "steamapps/libraryfolders.vdf"))
+    candidates.append(get_local_wallpapers_dir())
     if custom_dirs:
         candidates.extend(Path(d).expanduser() for d in custom_dirs if d)
 
