@@ -146,7 +146,14 @@ modules:
     build-commands:
       - mkdir -p build/cef
       - mv cef-prebuilt/* build/cef/
-      - cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_PREFIX_PATH=/app -DCMAKE_INSTALL_PREFIX=/app/lib/linux-wallpaperengine -DBUILD_TESTING=OFF -DCEF_DISTRIBUTION_TYPE=minimal
+      # The SDK passes `-Wp,-D_FORTIFY_SOURCE=3`, which bypasses the driver's
+      # option ordering, so CEF's `-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2` turns
+      # into a macro redefinition that `-Werror` (libcef_dll_wrapper) rejects.
+      # Use the plain `-D` form instead so CEF's `-U`/`-D` override it cleanly.
+      - >-
+        CFLAGS="$(printf '%s' "$CFLAGS" | sed 's/-Wp,-D_FORTIFY_SOURCE=3/-D_FORTIFY_SOURCE=3/g')"
+        CXXFLAGS="$(printf '%s' "$CXXFLAGS" | sed 's/-Wp,-D_FORTIFY_SOURCE=3/-D_FORTIFY_SOURCE=3/g')"
+        cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_PREFIX_PATH=/app -DCMAKE_INSTALL_PREFIX=/app/lib/linux-wallpaperengine -DBUILD_TESTING=OFF -DCEF_DISTRIBUTION_TYPE=minimal
       - cmake --build build -j$FLATPAK_BUILDER_N_JOBS
       - cmake --install build
       - mkdir -p /app/bin
