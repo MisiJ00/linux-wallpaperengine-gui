@@ -53,6 +53,7 @@ from .wallpaper_card import (  # noqa: E402
     WallpaperCard,
     shutdown_thumbnail_loader,
 )
+from .workshop_view import WorkshopView, shutdown_workshop_loader  # noqa: E402
 
 
 _SORT_OPTIONS: tuple[tuple[SortMode, str], ...] = (
@@ -169,6 +170,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._watcher.stop()
         self._tray.stop()
         shutdown_thumbnail_loader()
+        shutdown_workshop_loader()
         app = self.get_application()
         if app is not None:
             app.quit()
@@ -219,8 +221,24 @@ class MainWindow(Adw.ApplicationWindow):
         toolbar_view = Adw.ToolbarView()
         self._toast_overlay.set_child(toolbar_view)
 
-        # Compact unified HeaderBar: inline search (left), monitor switcher (center), controls (right)
+        # Compact unified HeaderBar: view switcher + controls (left), monitor switcher (center), controls (right)
         header = Adw.HeaderBar()
+
+        view_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        view_box.add_css_class("segmented-control")
+        self._lib_view_btn = Gtk.ToggleButton(label="Library")
+        self._lib_view_btn.add_css_class("segmented-btn")
+        self._lib_view_btn.set_active(True)
+        self._lib_view_btn.connect("toggled", self._on_view_mode_toggled, "library")
+        view_box.append(self._lib_view_btn)
+
+        self._ws_view_btn = Gtk.ToggleButton(label="Workshop")
+        self._ws_view_btn.add_css_class("segmented-btn")
+        self._ws_view_btn.set_group(self._lib_view_btn)
+        self._ws_view_btn.set_tooltip_text("Browse Steam Workshop in-app (Ctrl+Shift+W)")
+        self._ws_view_btn.connect("toggled", self._on_view_mode_toggled, "workshop")
+        view_box.append(self._ws_view_btn)
+        header.pack_start(view_box)
 
         self._search_entry = Gtk.SearchEntry()
         self._search_entry.set_placeholder_text("Search")
@@ -229,15 +247,15 @@ class MainWindow(Adw.ApplicationWindow):
         self._search_entry.connect("search-changed", self._on_search_changed)
         header.pack_start(self._search_entry)
 
-        refresh_btn = Gtk.Button(icon_name="view-refresh-symbolic")
-        refresh_btn.set_tooltip_text("Rescan Steam Workshop (Ctrl+R)")
-        refresh_btn.connect("clicked", lambda *_: self._refresh_wallpapers(show_toast=True))
-        header.pack_start(refresh_btn)
+        self._refresh_btn = Gtk.Button(icon_name="view-refresh-symbolic")
+        self._refresh_btn.set_tooltip_text("Rescan Steam Workshop (Ctrl+R)")
+        self._refresh_btn.connect("clicked", lambda *_: self._refresh_wallpapers(show_toast=True))
+        header.pack_start(self._refresh_btn)
 
-        random_btn = Gtk.Button(icon_name="media-playlist-shuffle-symbolic")
-        random_btn.set_tooltip_text("Apply random wallpaper (Ctrl+Shift+R)")
-        random_btn.connect("clicked", self._on_random_wallpaper)
-        header.pack_start(random_btn)
+        self._random_btn = Gtk.Button(icon_name="media-playlist-shuffle-symbolic")
+        self._random_btn.set_tooltip_text("Apply random wallpaper (Ctrl+Shift+R)")
+        self._random_btn.connect("clicked", self._on_random_wallpaper)
+        header.pack_start(self._random_btn)
 
         playlists_btn = Gtk.Button(icon_name="view-list-symbolic")
         playlists_btn.set_tooltip_text("Playlists & rotation (Ctrl+L)")
@@ -367,6 +385,7 @@ class MainWindow(Adw.ApplicationWindow):
 
         strip.set_end_widget(right_strip)
 
+        self._library_strip = strip
         toolbar_view.add_top_bar(strip)
 
         # Main content stack
@@ -447,7 +466,20 @@ class MainWindow(Adw.ApplicationWindow):
             GObject.BindingFlags.BIDIRECTIONAL | GObject.BindingFlags.SYNC_CREATE,
         )
 
-        toolbar_view.set_content(self._split_view)
+        self._workshop_view = WorkshopView(
+            on_apply_installed=self._on_workshop_apply_installed,
+            on_toast=self._show_toast,
+            target_monitor=self._selected_monitor,
+        )
+
+        self._root_view_stack = Gtk.Stack()
+        self._root_view_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self._root_view_stack.set_transition_duration(150)
+        self._root_view_stack.add_named(self._split_view, "library")
+        self._root_view_stack.add_named(self._workshop_view, "workshop")
+        self._root_view_stack.set_visible_child_name("library")
+
+        toolbar_view.set_content(self._root_view_stack)
 
     def _build_inspector_sidebar(self) -> Gtk.Widget:
         scrolled = Gtk.ScrolledWindow()
@@ -907,6 +939,7 @@ class MainWindow(Adw.ApplicationWindow):
             ("random-wallpaper", ["<Control><Shift>r"], self._on_random_wallpaper),
             ("open-playlists", ["<Control>l"], self._on_open_playlists_dialog),
             ("open-profiles", ["<Control><Shift>p"], self._on_open_profiles_dialog),
+            ("toggle-workshop", ["<Control><Shift>w"], self._on_shortcut_workshop),
             ("quit-app", ["<Control>q"], self._on_quit_app),
         ]
         for name, accels, callback in shortcuts:
@@ -922,6 +955,32 @@ class MainWindow(Adw.ApplicationWindow):
     def _on_shortcut_pause(self, *_args: object) -> None:
         if self._engine_running:
             self._pause_button.set_active(not self._pause_button.get_active())
+
+    def _on_shortcut_workshop(self, *_args: object) -> None:
+        if self._ws_view_btn.get_active():
+            self._lib_view_btn.set_active(True)
+        else:
+            self._ws_view_btn.set_active(True)
+
+    def _on_view_mode_toggled(self, button: Gtk.ToggleButton, mode: str) -> None:
+        if not button.get_active():
+            return
+        is_lib = mode == "library"
+        self._root_view_stack.set_visible_child_name(mode)
+        self._library_strip.set_visible(is_lib)
+        self._search_entry.set_visible(is_lib)
+        self._refresh_btn.set_visible(is_lib)
+        self._random_btn.set_visible(is_lib)
+        self._inspector_toggle.set_visible(is_lib)
+        if not is_lib:
+            self._workshop_view.set_target_monitor(self._selected_monitor)
+            self._workshop_view.set_installed_ids(set(self._wallpapers_by_id.keys()))
+            self._workshop_view.ensure_loaded()
+
+    def _on_workshop_apply_installed(self, wallpaper_id: str) -> None:
+        ok, msg = self._remote_apply_wallpaper(wallpaper_id, self._selected_monitor)
+        if not ok:
+            self._show_toast(msg)
 
     def _on_focus_search(self, *_args: object) -> None:
         self._search_entry.grab_focus()
@@ -1110,8 +1169,7 @@ class MainWindow(Adw.ApplicationWindow):
             self._show_toast("Could not delete local wallpaper")
 
     def _on_browse_steam_workshop(self, *_args: object) -> None:
-        if not open_steam_workshop():
-            self._show_toast("Could not open Steam Workshop")
+        self._ws_view_btn.set_active(True)
 
     def _refresh_wallpapers(
         self, show_toast: bool = False, *, auto_triggered: bool = False
@@ -1170,6 +1228,7 @@ class MainWindow(Adw.ApplicationWindow):
             self._wallpapers_by_id = {wp.id: wp for wp in self._wallpapers}
             self._update_filter_counts()
             self._rebuild_gallery()
+            self._workshop_view.set_installed_ids(set(self._wallpapers_by_id.keys()))
 
         self._sync_active_indicators()
         self._sync_playlist_timers()
@@ -2432,6 +2491,7 @@ class MainWindow(Adw.ApplicationWindow):
         if not button.get_active():
             return
         self._selected_monitor = monitor_name
+        self._workshop_view.set_target_monitor(monitor_name)
         self._sync_active_indicators()
 
     def _on_filter_toggled(self, button: Gtk.ToggleButton, key: str) -> None:

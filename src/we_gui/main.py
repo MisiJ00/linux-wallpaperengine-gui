@@ -24,6 +24,7 @@ def _run_gui(start_minimized: bool = False) -> int:
     from . import APP_ID
     from .ui.main_window import MainWindow
     from .ui.wallpaper_card import shutdown_thumbnail_loader
+    from .ui.workshop_view import shutdown_workshop_loader
 
     class WallpaperEngineApplication(Adw.Application):
         """GTK4/Libadwaita application wrapper."""
@@ -51,6 +52,7 @@ def _run_gui(start_minimized: bool = False) -> int:
 
         def do_shutdown(self) -> None:
             shutdown_thumbnail_loader()
+            shutdown_workshop_loader()
             Adw.Application.do_shutdown(self)
 
         def _load_css(self) -> None:

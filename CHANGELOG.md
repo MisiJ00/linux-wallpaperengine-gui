@@ -11,9 +11,11 @@ All notable changes to **Linux Wallpaper Engine GUI** are documented in this fil
 - **Multi-monitor span mode:** Virtual bounding-box crop math handling negative offsets, vertical stacks, and mixed resolutions; cached per-monitor FFmpeg video slices; synchronized single-process playback (`apply_span()`); and autostart restoration.
 - **CLI & D-Bus remote control:** Exported `io.github.linux_wallpaperengine_gui.Remote` on `Adw.Application`'s D-Bus connection with headless CLI fallback (`--status [--json]`, `--pause`, `--resume`, `--toggle-pause`, `--mute`, `--unmute`, `--toggle-mute`, `--next`, `--random`, `--stop`, `--apply`, `--profile`, `--import`, `--show`, `--quit`).
 - **Monitor geometry parsing:** `cosmic-randr`, `wlr-randr`, and `xrandr` parsers now extract `(x, y, width, height)`.
-- **Comprehensive edge-case test suite:** Added `tests/test_edge_cases.py` bringing total coverage to 89 tests.
+- **In-app Steam Workshop browser:** New `Library | Workshop` header switcher (`Ctrl+Shift+W`) with `WorkshopView` (`src/we_gui/ui/workshop_view.py`) and stdlib-only `src/we_gui/workshop.py`: browse/search/paste ID or URL, sort/rating/category filters, pagination, HTTPS disk-cached thumbnails, detail inspector, live `Installed` badges synced with `WorkshopWatcher`, 1-click `Subscribe in Steam`, and direct `Apply to <monitor>`.
+- **Comprehensive edge-case test suite:** Added `tests/test_edge_cases.py`, `tests/test_wallpaper_card.py`, and `tests/test_workshop.py` bringing total coverage to 96 tests.
 
 ### Fixed
+- **Hover layout flicker on gallery cards:** Replaced direct `Gtk.Picture.set_paintable()` texture swaps with a fixed-size `CoverThumbnailPaintable` (`Gdk.PaintableFlags.SIZE`) that cover-crops via `Graphene.Rect` and only emits `invalidate-contents`, preventing homogeneous `Gtk.FlowBox` relayout oscillation when hovering animated GIF or non-16:9 previews. Also kept GIF frame scaling proportional.
 - `WallpaperEngineController.is_paused()` now detects externally `SIGSTOP`-paused processes via `/proc/<pid>/stat` state `T`/`t`, fixing headless `--toggle-pause`.
 - Re-applying a wallpaper while auto-paused preserves active auto-pause reasons and clears stale `manual` pause state on `_on_apply_done()`.
 - Hardened `config.py` against corrupt JSON, non-dict roots, invalid enum strings, `bool`/`None`/non-numeric values, and duplicate `pause_apps`.

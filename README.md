@@ -124,6 +124,7 @@ Commands talk to the running GUI over session D-Bus (`io.github.linux_wallpapere
 | `src/we_gui/config.py` | Hardened XDG JSON config persistence (`~/.config/linux-wallpaperengine-gui/config.json`) |
 | `src/we_gui/scanner.py` | Steam Workshop, `libraryfolders.vdf`, and local media scanner |
 | `src/we_gui/watcher.py` | Live Steam Workshop directory watcher & Steam URI launcher |
+| `src/we_gui/workshop.py` | In-app Steam Workshop browser client, HTML parser, metadata enricher & thumbnail cache |
 | `src/we_gui/auto_pause.py` | Reason-based `PauseArbiter` + UPower/PowerProfiles/GameMode/app-rule monitor |
 | `src/we_gui/profiles.py` | Pure multi-monitor profile/preset CRUD & resolution logic |
 | `src/we_gui/importer.py` | Local video, GIF, and static image importer (`ffmpeg`) + safe deletion |
@@ -133,8 +134,8 @@ Commands talk to the running GUI over session D-Bus (`io.github.linux_wallpapere
 | `src/we_gui/tray.py` | Pure `Gio.DBus` `StatusNotifierItem` tray icon & DBusMenu |
 | `src/we_gui/engine.py` | Display detection (with geometry), per-monitor & span process control, pause/resume, PipeWire `pactl` live audio, and Unix socket live settings |
 | `src/we_gui/autostart.py` | XDG autostart `.desktop` management & `restore_last_state()` (incl. span mode) |
-| `src/we_gui/ui/` | GTK4/Libadwaita UI (`main_window.py`, `wallpaper_card.py`, `playlists_dialog.py`, `profiles_dialog.py`, `setup_assistant.py`, `style.css`) |
-| `tests/` | 89 unit & edge-case tests across 12 test modules |
+| `src/we_gui/ui/` | GTK4/Libadwaita UI (`main_window.py`, `wallpaper_card.py`, `workshop_view.py`, `playlists_dialog.py`, `profiles_dialog.py`, `setup_assistant.py`, `style.css`) |
+| `tests/` | 96 unit & edge-case tests across 15 test modules |
 | `AGENTS.md` | Architecture notes, technical invariants, and contributor/agent handoff guide |
 
 ---
@@ -153,7 +154,7 @@ Commands talk to the running GUI over session D-Bus (`io.github.linux_wallpapere
 - [x] **Favorites, sorting, random wallpaper & quick actions** (Apply to all, open folder/Workshop, hover GIF previews, Pause/Resume, advanced engine flags)
 - [x] **Playlists & timed rotation** (per-monitor sequential/random rotation, inspector playlist popover)
 - [x] **Optional system tray icon** (zero-dependency `Gio.DBus` `StatusNotifierItem` + `--minimized` background mode)
-- [x] **Async Workshop scanning & live download watcher** with 1-click Steam Workshop discovery
+- [x] **Async Workshop scanning, live download watcher & in-app Steam Workshop browser** (`Library | Workshop` switcher, search/ID/URL lookup, category/sort/rating filters, pagination, preview inspector, live `Installed` badges, 1-click subscribe)
 - [x] **Power / battery / GameMode / per-app auto-pause** via UPower, PowerProfiles, GameMode, and `/proc` rules
 - [x] **Profiles / presets** (save, update, delete & switch multi-monitor setups)
 - [x] **Local media importer** (video, GIF, and static images via `ffmpeg`) with safe deletion

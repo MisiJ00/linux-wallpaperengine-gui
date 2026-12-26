@@ -28,6 +28,7 @@ This document captures the architecture, hard-won technical invariants, UI desig
 | `src/we_gui/config.py` | Hardened XDG JSON persistence (`~/.config/linux-wallpaperengine-gui/config.json`). |
 | `src/we_gui/scanner.py` | Scans Steam Workshop (`431960`) across native Steam, Flatpak Steam, `libraryfolders.vdf`, local imported media, and `custom_workshop_dirs`. |
 | `src/we_gui/watcher.py` | `WorkshopWatcher` (`Gio.FileMonitor`, debounced auto-rescan) and `open_steam_workshop()`. |
+| `src/we_gui/workshop.py` | Stdlib-only Steam Workshop browse client, HTML parser, `GetPublishedFileDetails` enricher, and HTTPS disk-cached thumbnail loader. |
 | `src/we_gui/auto_pause.py` | Reason-based `PauseArbiter`, sysfs battery fallback, safe `/proc` app matcher, and `AutoPauseMonitor` (UPower, PowerProfiles, GameMode). |
 | `src/we_gui/profiles.py` | Pure multi-monitor profile/preset CRUD and resolution helpers. |
 | `src/we_gui/importer.py` | Local video, GIF, and static image importer (`ffmpeg`) with strict path-safe deletion. |
@@ -38,7 +39,8 @@ This document captures the architecture, hard-won technical invariants, UI desig
 | `src/we_gui/engine.py` | Engine binary discovery, display detection with geometry (`cosmic-randr`, `wlr-randr`, `xrandr`, DRM), per-monitor & span process management, pause/resume (`SIGSTOP`/`SIGCONT` + `/proc/<pid>/stat` detection), seamless overlap swap, live PipeWire audio routing (`pactl`), and live Unix socket control. |
 | `src/we_gui/autostart.py` | XDG autostart `.desktop` entry (`~/.config/autostart/linux-wallpaperengine-gui-restore.desktop`) and `restore_last_state()` (including span mode). |
 | `src/we_gui/ui/main_window.py` | Main `Adw.ApplicationWindow`: inline header search, centered monitor switcher, sub-toolbar type filters + sort + centered audio source selector, `Gtk.FlowBox` gallery, and right-side `Adw.OverlaySplitView` inspector. |
-| `src/we_gui/ui/wallpaper_card.py` | Compact `172×97` 16:9 card widget with async `ThreadPoolExecutor` thumbnail loading, favorite badge, hover-only GIF animation, and clean `shutdown_thumbnail_loader()`. |
+| `src/we_gui/ui/wallpaper_card.py` | Compact `172×97` 16:9 card widget with fixed-size `CoverThumbnailPaintable` (prevents FlowBox hover relayouts), async `ThreadPoolExecutor` thumbnail loading, favorite badge, hover-only GIF animation, and clean `shutdown_thumbnail_loader()`. |
+| `src/we_gui/ui/workshop_view.py` | In-app Steam Workshop browser view (`WorkshopCard`, category/sort/rating filters, pagination, detail inspector, live `Installed` sync, `shutdown_workshop_loader()`). |
 | `src/we_gui/ui/playlists_dialog.py` | Modal `PlaylistsDialog` for creating, editing, and starting/stopping rotating playlists per monitor. |
 | `src/we_gui/ui/profiles_dialog.py` | Modal `ProfilesDialog` for saving, updating, deleting, and applying multi-monitor setups. |
 | `src/we_gui/ui/setup_assistant.py` | Built-in `SetupAssistantDialog` for live environment checks, custom binary path, extra Workshop folders, and build instructions. |
@@ -46,7 +48,7 @@ This document captures the architecture, hard-won technical invariants, UI desig
 | `data/` | `.desktop` entry, flat graphite SVG icon, and AppStream `metainfo.xml`. |
 | `packaging/flatpak/` | Flatpak manifest (`io.github.linux_wallpaperengine_gui.yml`). |
 | `install.sh` / `uninstall.sh` | Per-user installer into `~/.local/{share,bin}` using `/usr/bin/python3` and Wayland-matching `io.github.linux_wallpaperengine_gui.desktop`. |
-| `tests/` | 89 unit & edge-case tests (`test_scanner.py`, `test_watcher.py`, `test_auto_pause.py`, `test_profiles.py`, `test_importer.py`, `test_span.py`, `test_remote.py`, `test_playlists.py`, `test_tray.py`, `test_engine.py`, `test_config.py`, `test_autostart.py`, `test_edge_cases.py`). |
+| `tests/` | 96 unit & edge-case tests (`test_scanner.py`, `test_watcher.py`, `test_workshop.py`, `test_wallpaper_card.py`, `test_auto_pause.py`, `test_profiles.py`, `test_importer.py`, `test_span.py`, `test_remote.py`, `test_playlists.py`, `test_tray.py`, `test_engine.py`, `test_config.py`, `test_autostart.py`, `test_edge_cases.py`). |
 
 ---
 
@@ -134,7 +136,8 @@ Reinstall user launcher after changes:
 - [x] Milestone 5: Built-in Setup Assistant + Flatpak manifest & AppStream metainfo
 - [x] Wallpaper-specific properties (`project.json` -> `--set-property`)
 - [x] Favorites, sorting, random wallpaper, quick actions, pause/resume (`SIGSTOP`/`SIGCONT`), advanced engine flags, hover GIF previews, keyboard shortcuts
-- [x] Async Workshop scanning, `Gio.FileMonitor` live download watcher, Steam Workshop launcher
+- [x] Async Workshop scanning, `Gio.FileMonitor` live download watcher, Steam Workshop launcher, and in-app Workshop browser (`WorkshopView`)
+- [x] Hover layout flicker fix (`CoverThumbnailPaintable` with `Gdk.PaintableFlags.SIZE`)
 - [x] Playlists & timed rotation (`PlaylistsDialog`, per-monitor timers, inspector popover)
 - [x] Zero-dependency `Gio.DBus` `StatusNotifierItem` system tray & `--minimized` background mode
 - [x] Reason-based auto-pause engine (UPower battery, PowerProfiles, GameMode, `/proc` app rules)
