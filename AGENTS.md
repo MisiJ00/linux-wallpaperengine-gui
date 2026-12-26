@@ -12,7 +12,14 @@ This document captures the architecture, hard-won technical invariants, UI desig
 
 ---
 
-## 2. Repository Map
+## 2. Git Workflow Rules (Mandatory)
+
+- **Never push (`git push` is forbidden):** The user always reviews and pushes commits manually.
+- **Commit after every meaningful change:** After completing any non-trivial feature, fix, or refactor (once tests and checks pass), create a clean, descriptive local `git commit` automatically.
+
+---
+
+## 3. Repository Map
 
 | Path | Responsibility |
 | --- | --- |
@@ -33,7 +40,7 @@ This document captures the architecture, hard-won technical invariants, UI desig
 
 ---
 
-## 3. Critical Technical Invariants (Do Not Break)
+## 4. Critical Technical Invariants (Do Not Break)
 
 1. **One `linux-wallpaperengine` process per active display:**
    - `--silent` and `--volume` are process-level in `linux-wallpaperengine`. Running one process per monitor isolates audio so only `config.audio_monitor` plays sound, allows independent per-monitor settings, and prevents changes on Display B from interrupting Display A.
@@ -61,7 +68,7 @@ This document captures the architecture, hard-won technical invariants, UI desig
 
 ---
 
-## 4. UI / UX Design Direction
+## 5. UI / UX Design Direction
 
 Follow **Operate-mode studio craft** (quiet, precise, Libadwaita-native):
 - **Neutral chrome:** Let the wallpapers be the only saturated color stage. No colored glows, no neon category badges, no glossy icon gradients.
@@ -72,7 +79,7 @@ Follow **Operate-mode studio craft** (quiet, precise, Libadwaita-native):
 
 ---
 
-## 5. Verification Commands
+## 6. Verification Commands
 
 Run all unit tests (34 tests):
 ```bash
@@ -107,7 +114,7 @@ Reinstall user launcher after changes:
 
 ---
 
-## 6. Roadmap Status & Next Steps (`v0.3.0+`)
+## 7. Roadmap Status & Next Steps (`v0.3.0+`)
 
 ### Completed (`v0.1.0` – `v0.2.0`)
 - [x] Milestone 1: Preview gallery, instant search, type filters, apply/stop

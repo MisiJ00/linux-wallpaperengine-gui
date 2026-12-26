@@ -1,35 +1,67 @@
 # Linux Wallpaper Engine GUI
 
-A modern **GTK4 / Libadwaita** desktop manager for [`linux-wallpaperengine`](https://github.com/Almamu/linux-wallpaperengine) on Linux (Wayland & X11 — great on COSMIC, Hyprland, Sway, and more).
+A native **GTK4 / Libadwaita** desktop manager for [`Almamu/linux-wallpaperengine`](https://github.com/Almamu/linux-wallpaperengine) on Linux (Wayland & X11).
 
-## Features (v0.1.0)
+> **Transparent scope:** This project is a **graphical frontend and process manager** built around [`Almamu/linux-wallpaperengine`](https://github.com/Almamu/linux-wallpaperengine). It does not replace the C++ rendering engine or download paid Steam Workshop content on its own — it discovers your locally subscribed Steam Workshop wallpapers (App ID `431960`) and gives you a fast, native desktop interface to browse, configure, and run them across multiple displays.
 
-- **Preview Gallery:** Responsive card grid displaying Steam Workshop thumbnails (`preview.jpg` / `.png` / `.gif`), titles, and type badges (`Scene`, `Video`, `Web`)
-- **Instant Search & Filtering:** Search by title, tag, or Workshop ID (`Ctrl+F`) and filter by wallpaper type
-- **Auto-Detection:** Automatically discovers Steam Workshop folders (native Steam & Flatpak) and connected displays (`cosmic-randr`, `wlr-randr`, `xrandr`, DRM)
-- **One-Click Apply & Stop:** Apply wallpapers immediately via `linux-wallpaperengine`, toggle mute, or stop the active wallpaper
+---
 
-## Roadmap
+## Why This GUI?
 
-- [x] **Milestone 1:** Preview gallery, search, type filters, one-click apply/stop
-- [x] **Milestone 2:** Multi-monitor selector (assign different wallpapers per display)
-- [x] **Milestone 3:** Per-wallpaper settings (volume, FPS limit, scaling, fullscreen pause, automute)
-- [x] **Milestone 4:** Autostart management & last-state restoration
-- [x] **Milestone 5:** Built-in setup assistant for `linux-wallpaperengine` + Flatpak packaging
+- **Native GTK4 / Libadwaita (No Electron):** Instant startup, minimal RAM footprint, and native integration with your system dark/light theme and accent color (COSMIC, GNOME, Fedora, and more).
+- **True Multi-Monitor Isolation:** Runs one dedicated `linux-wallpaperengine` process per active display so each monitor keeps its own wallpaper and playback settings — changing or stopping Display B never interrupts Display A.
+- **No Multi-Monitor Audio Chaos:** A centered **Audio Source Switcher** (`Off | DP-2 | DP-3`) directly under the display selector ensures only one chosen display plays sound at a time.
+- **Zero-Restart Live Audio:** Volume, mute, and switching audio between displays are controlled live via PipeWire/PulseAudio (`pactl`) without restarting the wallpaper or resetting playback from `0:00`.
+- **Seamless Wallpaper Switching:** When switching wallpapers, the previous wallpaper stays visible during a short overlap handoff until the new instance is initialized — avoiding black flashes.
+- **Wallpaper Engine–Style Right Inspector:** Compact `172×97` 16:9 gallery with instant `Gtk.FlowBox` filtering (no thumbnail reloads while typing) paired with a pinned right-side inspector that auto-saves settings per wallpaper (volume, FPS, scaling, fullscreen pause, automute).
+- **Headless Autostart & Built-in Setup Assistant:** Restores your last multi-monitor setup on login via `linux-wallpaperengine-gui --restore` without opening a GUI window, and includes an in-app Setup Assistant for custom binary paths and extra Steam Workshop folders.
+
+---
+
+## Compatibility
+
+### Desktop Environments & Display Detection
+
+| Environment / Protocol | Detection Method | Status |
+| --- | --- | --- |
+| **COSMIC (Wayland)** | `cosmic-randr list` (ANSI-safe, skips disabled outputs) | Tested & supported |
+| **wlroots Wayland** (Hyprland, Sway, Niri, River) | `wlr-randr` | Supported |
+| **X11** (GNOME X11, i3, XFCE, KDE X11, etc.) | `xrandr --query` | Supported |
+| **Fallback (Any Linux)** | `/sys/class/drm/card*-*/status` | Supported |
+
+### Backend (`Almamu/linux-wallpaperengine`)
+
+| Backend Setup | Supported Features | Notes |
+| --- | --- | --- |
+| **Standard Upstream Build** | **All core features work out of the box** (gallery, search, multi-monitor, audio source switcher, live PipeWire volume/mute, per-wallpaper settings, autostart, setup assistant) | Changing startup-only CLI flags (`FPS`, `Scaling`, `Pause on fullscreen`, `Automute`) falls back gracefully to a seamless overlap restart on that display. |
+| **Patched Build with Control Socket** *(optional)* | All features above **+ zero-restart live updates** for `FPS`, `Scaling`, `Pause on fullscreen`, and `Automute` | Uses a per-PID Unix datagram socket (`$XDG_RUNTIME_DIR/linux-wallpaperengine-<pid>.sock`) when present; falls back automatically if absent. |
+
+### Audio & Steam Workshop
+
+| Component | Supported Configurations |
+| --- | --- |
+| **Audio** | PipeWire (`pipewire-pulse` + `pactl`, including native PipeWire SDL2 streams) and PulseAudio. Works without `pactl` as well (falls back to `--silent`/`--volume` flags). |
+| **Steam** | Native Steam (`~/.local/share/Steam`, `~/.steam/steam`), Flatpak Steam (`~/.var/app/com.valvesoftware.Steam/...`), secondary Steam libraries parsed automatically from `libraryfolders.vdf`, plus custom folders via Setup Assistant. |
+| **Wallpaper Types** | `Scene`, `Video`, `Web`, `Application` (rendering depends on `linux-wallpaperengine`). |
+
+---
 
 ## Requirements
 
-- Python 3.10+
-- GTK4 & Libadwaita Python bindings (`python3-gobject`, `gtk4`, `libadwaita` — preinstalled on Fedora Workstation)
-- [`linux-wallpaperengine`](https://github.com/Almamu/linux-wallpaperengine) installed in your `PATH`
-- Wallpaper Engine subscribed items in Steam (Workshop App ID `431960`)
+- **Python 3.10+**
+- **GTK4 & Libadwaita Python bindings** (`python3-gobject`, `gtk4`, `libadwaita` — preinstalled on Fedora Workstation & COSMIC)
+- **[`linux-wallpaperengine`](https://github.com/Almamu/linux-wallpaperengine)** installed in `PATH` (or selected via the built-in Setup Assistant)
+- **Steam Workshop items** for Wallpaper Engine (`App ID 431960`)
+- *(Optional, recommended)* **`pactl`** (`pulseaudio-utils` / `pipewire-utils`) for zero-restart live audio & per-display audio routing
+
+---
 
 ## Quick Start
 
 ### Run directly from the repository
 
 ```bash
-PYTHONPATH=src python3 -m we_gui.main
+PYTHONPATH=src /usr/bin/python3 -m we_gui.main
 ```
 
 ### Install for your user (adds App Overview entry)
@@ -39,19 +71,74 @@ chmod +x install.sh uninstall.sh
 ./install.sh
 ```
 
-To remove it later:
+Launch **Wallpaper Engine GUI** from your application menu or run:
+
+```bash
+linux-wallpaperengine-gui
+```
+
+Restore your last active multi-monitor state headlessly (also used by the XDG autostart toggle):
+
+```bash
+linux-wallpaperengine-gui --restore
+```
+
+Uninstall later:
 
 ```bash
 ./uninstall.sh
 ```
 
-## Development
+### Flatpak Manifest
 
-Run unit tests:
+A Flatpak manifest and AppStream metadata are included for packaging:
+- [packaging/flatpak/io.github.linux_wallpaperengine_gui.yml](packaging/flatpak/io.github.linux_wallpaperengine_gui.yml)
+- [data/io.github.linux_wallpaperengine_gui.metainfo.xml](data/io.github.linux_wallpaperengine_gui.metainfo.xml)
+
+---
+
+## Project Structure
+
+| Path | Purpose |
+| --- | --- |
+| `src/we_gui/main.py` | Entry point (`--restore` headless path + `Adw.Application` launcher) |
+| `src/we_gui/models.py` | Core data models (`Wallpaper`, `Monitor`, `WallpaperSettings`, `AppConfig`) |
+| `src/we_gui/config.py` | XDG JSON config persistence (`~/.config/linux-wallpaperengine-gui/config.json`) |
+| `src/we_gui/scanner.py` | Steam Workshop & `libraryfolders.vdf` scanner |
+| `src/we_gui/engine.py` | Display detection, per-monitor process control, seamless swap, PipeWire `pactl` live audio, and Unix socket live settings |
+| `src/we_gui/autostart.py` | XDG autostart `.desktop` management & `restore_last_state()` |
+| `src/we_gui/ui/` | GTK4/Libadwaita UI (`main_window.py`, `wallpaper_card.py`, `setup_assistant.py`, `style.css`) |
+| `tests/` | 34 unit tests covering scanner, engine, config, and autostart |
+| `AGENTS.md` | Architecture notes, technical invariants, and contributor/agent handoff guide |
+
+---
+
+## Roadmap
+
+### Completed (`v0.1.0` – `v0.2.0`)
+- [x] **Milestone 1:** Compact preview gallery, instant search (`Ctrl+F`), type filters, apply/stop
+- [x] **Milestone 2:** Multi-monitor switcher, isolated per-monitor processes, centered audio source selector
+- [x] **Milestone 3:** Right-side inspector with auto-saved per-wallpaper settings & zero-restart live audio/settings control
+- [x] **Milestone 4:** XDG autostart management & headless `--restore` last-state restoration
+- [x] **Milestone 5:** Built-in Setup Assistant, Flatpak manifest, and AppStream metadata
+
+### Planned (`v0.3.0+`)
+- [ ] **Wallpaper-specific properties** (`--list-properties` / `--set-property`) in the right inspector
+- [ ] **Playlists & timed rotation**
+- [ ] **Optional system tray icon** for quick mute/switch/stop
+- [ ] **In-app Steam Workshop discovery** with 1-click Steam open & automatic download watching
+
+---
+
+## Development & Testing
+
+Run the full unit test suite (34 tests):
 
 ```bash
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
+
+See [AGENTS.md](AGENTS.md) for detailed architecture invariants, UI guidelines, and headless GTK4/CSS validation commands.
 
 ## License
 
