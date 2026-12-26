@@ -16,12 +16,14 @@ from we_gui.engine import (
     LIVE_AUDIO_LAUNCH_VOLUME,
     WallpaperEngineController,
     _detect_via_cosmic_randr,
+    _detect_via_gdk,
+    detect_monitors,
     format_live_settings_message,
     parse_engine_launch_audio,
     parse_pactl_clients,
     parse_pactl_sink_inputs,
 )
-from we_gui.models import Wallpaper, WallpaperSettings
+from we_gui.models import Monitor, Wallpaper, WallpaperSettings
 
 
 SAMPLE_NATIVE_PW_CLIENTS = (
@@ -102,6 +104,83 @@ class CosmicRandrParserTests(unittest.TestCase):
         self.assertEqual([m.name for m in monitors], ["DP-2", "DP-3"])
         self.assertTrue(monitors[0].is_primary)
         self.assertFalse(monitors[1].is_primary)
+
+
+class GdkMonitorDetectionTests(unittest.TestCase):
+    def test_returns_empty_without_display_env(self) -> None:
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(_detect_via_gdk(), [])
+
+    def test_parses_gdk_monitors_with_geometry(self) -> None:
+        geom0 = MagicMock(x=0, y=0, width=2560, height=1440)
+        mon0 = MagicMock()
+        mon0.get_connector.return_value = "DP-2"
+        mon0.get_description.return_value = "LG UltraGear"
+        mon0.get_model.return_value = "27GP850"
+        mon0.get_geometry.return_value = geom0
+
+        geom1 = MagicMock(x=2560, y=0, width=1920, height=1080)
+        mon1 = MagicMock()
+        mon1.get_connector.return_value = ""
+        mon1.get_description.return_value = None
+        mon1.get_model.return_value = "Dell U2419H"
+        mon1.get_geometry.return_value = geom1
+
+        model = MagicMock()
+        model.get_n_items.return_value = 2
+        model.get_item.side_effect = [mon0, mon1]
+
+        display = MagicMock()
+        display.get_monitors.return_value = model
+
+        fake_gdk = MagicMock()
+        fake_gdk.Display.get_default.return_value = display
+
+        with (
+            patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-1"}, clear=True),
+            patch("gi.require_version"),
+            patch.dict("sys.modules", {"gi.repository": MagicMock(Gdk=fake_gdk)}),
+        ):
+            monitors = _detect_via_gdk()
+
+        self.assertEqual(
+            monitors,
+            [
+                Monitor(
+                    name="DP-2",
+                    description="LG UltraGear",
+                    is_primary=True,
+                    x=0,
+                    y=0,
+                    width=2560,
+                    height=1440,
+                ),
+                Monitor(
+                    name="Display-2",
+                    description="Dell U2419H",
+                    is_primary=False,
+                    x=2560,
+                    y=0,
+                    width=1920,
+                    height=1080,
+                ),
+            ],
+        )
+
+    def test_detect_monitors_falls_back_to_gdk_before_drm(self) -> None:
+        expected = [Monitor(name="DP-1", is_primary=True, width=1920, height=1080)]
+        with (
+            patch("we_gui.engine._detect_via_cosmic_randr", return_value=[]),
+            patch("we_gui.engine._detect_via_wlr_randr", return_value=[]),
+            patch("we_gui.engine._detect_via_xrandr", return_value=[]),
+            patch("we_gui.engine._detect_via_gdk", return_value=expected) as mock_gdk,
+            patch("we_gui.engine._detect_via_drm") as mock_drm,
+        ):
+            result = detect_monitors()
+
+        self.assertEqual(result, expected)
+        mock_gdk.assert_called_once()
+        mock_drm.assert_not_called()
 
 
 class CommandBuilderTests(unittest.TestCase):

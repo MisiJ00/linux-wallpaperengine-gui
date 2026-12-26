@@ -91,12 +91,25 @@ jobs:
           name: fedora-rpm
           path: dist-rpm/*
 
+  lint-flatpak:
+    name: Lint Flatpak Manifest
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-builder-lint:latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run flatpak-builder-lint
+        run: |
+          flatpak-builder-lint manifest packaging/flatpak/io.github.MisiJ00.WallpaperEngineGui.yml
+
   build-flatpak:
     name: Build Flatpak Bundle
     runs-on: ubuntu-latest
     needs: test
     container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-48
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
       options: --privileged
     steps:
       - name: Checkout repository

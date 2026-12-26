@@ -25,6 +25,16 @@
     </ul>
   </description>
   <launchable type="desktop-id">io.github.MisiJ00.WallpaperEngineGui.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Wallpaper library with multi-monitor overview bar and per-wallpaper settings inspector</caption>
+      <image>https://raw.githubusercontent.com/MisiJ00/linux-wallpaperengine-gui/main/data/screenshots/library.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>In-app Steam Workshop browser with category filters and instant preview</caption>
+      <image>https://raw.githubusercontent.com/MisiJ00/linux-wallpaperengine-gui/main/data/screenshots/workshop.png</image>
+    </screenshot>
+  </screenshots>
   <url type="homepage">https://github.com/MisiJ00/linux-wallpaperengine-gui</url>
   <url type="bugtracker">https://github.com/MisiJ00/linux-wallpaperengine-gui/issues</url>
   <url type="vcs-browser">https://github.com/MisiJ00/linux-wallpaperengine-gui</url>

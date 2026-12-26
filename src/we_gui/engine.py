@@ -77,6 +77,10 @@ def detect_monitors() -> list[Monitor]:
     if monitors:
         return monitors
 
+    monitors = _detect_via_gdk()
+    if monitors:
+        return monitors
+
     return _detect_via_drm()
 
 
@@ -218,6 +222,44 @@ def _detect_via_xrandr() -> list[Monitor]:
                 y = int(m_geom.group(4))
             monitors.append(Monitor(name=name, is_primary=is_primary, x=x, y=y, width=w, height=h))
     return monitors
+
+
+def _detect_via_gdk() -> list[Monitor]:
+    """Detect connected displays via GTK4/GDK4 (works inside Flatpak sandboxes)."""
+    if not (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
+        return []
+    try:
+        import gi
+
+        gi.require_version("Gdk", "4.0")
+        from gi.repository import Gdk
+
+        display = Gdk.Display.get_default()
+        if display is None:
+            return []
+        model = display.get_monitors()
+        monitors: list[Monitor] = []
+        for i in range(model.get_n_items()):
+            mon = model.get_item(i)
+            if mon is None:
+                continue
+            geom = mon.get_geometry()
+            name = (mon.get_connector() or "").strip() or f"Display-{i + 1}"
+            desc = (mon.get_description() or mon.get_model() or "").strip()
+            monitors.append(
+                Monitor(
+                    name=name,
+                    description=desc,
+                    is_primary=(i == 0),
+                    x=int(geom.x),
+                    y=int(geom.y),
+                    width=int(geom.width),
+                    height=int(geom.height),
+                )
+            )
+        return monitors
+    except Exception:
+        return []
 
 
 def _detect_via_drm() -> list[Monitor]:

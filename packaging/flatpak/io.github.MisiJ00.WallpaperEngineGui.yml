@@ -1,13 +1,13 @@
 app-id: io.github.MisiJ00.WallpaperEngineGui
 runtime: org.gnome.Platform
-runtime-version: '48'
+runtime-version: '50'
 sdk: org.gnome.Sdk
 command: linux-wallpaperengine-gui
 
 add-extensions:
   org.freedesktop.Platform.ffmpeg-full:
     directory: lib/ffmpeg
-    version: '24.08'
+    version: '25.08'
     add-ld-path: .
     no-autodownload: true
     autodelete: false
@@ -19,8 +19,8 @@ finish-args:
   - --socket=fallback-x11
   - --socket=pulseaudio
   - --device=dri
-  - --filesystem=~/.local/share/Steam/steamapps/workshop/content/431960:ro
-  - --filesystem=~/.local/share/Steam/steamapps/libraryfolders.vdf:ro
+  - --filesystem=xdg-data/Steam/steamapps/workshop/content/431960:ro
+  - --filesystem=xdg-data/Steam/steamapps/libraryfolders.vdf:ro
   - --filesystem=~/.steam/steam/steamapps/workshop/content/431960:ro
   - --filesystem=~/.steam/steam/steamapps/libraryfolders.vdf:ro
   - --filesystem=~/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/workshop/content/431960:ro
@@ -30,7 +30,137 @@ finish-args:
   - --system-talk-name=org.freedesktop.UPower
   - --system-talk-name=org.freedesktop.UPower.PowerProfiles
 
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - /share/doc
+  - /share/man
+  - '*.la'
+  - '*.a'
+
 modules:
+  - name: glu
+    buildsystem: meson
+    sources:
+      - type: archive
+        url: https://archive.mesa3d.org/glu/glu-9.0.3.tar.xz
+        sha256: bd43fe12f374b1192eb15fe20e45ff456b9bc26ab57f0eee919f96ca0f8a330f
+
+  - name: glew
+    buildsystem: simple
+    build-commands:
+      - make -j$FLATPAK_BUILDER_N_JOBS GLEW_PREFIX=/app GLEW_DEST=/app LIBDIR=/app/lib
+      - make GLEW_PREFIX=/app GLEW_DEST=/app LIBDIR=/app/lib install
+    sources:
+      - type: archive
+        url: https://github.com/nigels-com/glew/releases/download/glew-2.2.0/glew-2.2.0.tgz
+        sha256: d4fc82893cfb00109578d0a1a2337fb8ca335b3ceccf97b97e5cc7f08e4353e1
+
+  - name: freeglut
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DFREEGLUT_BUILD_DEMOS=OFF
+      - -DFREEGLUT_BUILD_STATIC_LIBS=OFF
+    sources:
+      - type: archive
+        url: https://github.com/freeglut/freeglut/releases/download/v3.6.0/freeglut-3.6.0.tar.gz
+        sha256: 9c3d4d6516fbfa0280edc93c77698fb7303e443c1aaaf37d269e3288a6c3ea52
+
+  - name: glfw
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_SHARED_LIBS=ON
+      - -DGLFW_BUILD_EXAMPLES=OFF
+      - -DGLFW_BUILD_TESTS=OFF
+      - -DGLFW_BUILD_DOCS=OFF
+    sources:
+      - type: archive
+        url: https://github.com/glfw/glfw/archive/refs/tags/3.4.tar.gz
+        sha256: c038d34200234d071fae9345bc455e4a8f2f544ab60150765d7704e08f3dac01
+
+  - name: glm
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DGLM_BUILD_TESTS=OFF
+      - -DGLM_BUILD_INSTALL=ON
+    sources:
+      - type: archive
+        url: https://github.com/g-truc/glm/archive/refs/tags/1.0.1.tar.gz
+        sha256: 9f3174561fd26904b23f0db5e560971cbf9b3cbda0b280f04d5c379d03bf234c
+
+  - name: libass
+    buildsystem: autotools
+    config-opts:
+      - --disable-static
+      - --disable-libunibreak
+    sources:
+      - type: archive
+        url: https://github.com/libass/libass/releases/download/0.17.3/libass-0.17.3.tar.xz
+        sha256: eae425da50f0015c21f7b3a9c7262a910f0218af469e22e2931462fed3c50959
+
+  - name: libplacebo
+    buildsystem: meson
+    config-opts:
+      - -Dvulkan=enabled
+      - -Dshaderc=enabled
+      - -Dlcms=enabled
+      - -Dopengl=enabled
+      - -Ddemos=false
+      - -Dtests=false
+    sources:
+      - type: git
+        url: https://code.videolan.org/videolan/libplacebo.git
+        tag: v7.351.0
+        commit: 3188549fba13bbdf3a5a98de2a38c2e71f04e21e
+
+  - name: mpv
+    buildsystem: meson
+    config-opts:
+      - -Dlibmpv=true
+      - -Dcplayer=false
+      - -Dbuild-date=false
+      - -Dmanpage-build=disabled
+      - -Dlua=disabled
+      - -Dwayland=enabled
+      - -Dx11=enabled
+      - -Degl=enabled
+      - -Dvaapi=enabled
+      - -Dvulkan=enabled
+    sources:
+      - type: archive
+        url: https://github.com/mpv-player/mpv/archive/refs/tags/v0.40.0.tar.gz
+        sha256: 10a0f4654f62140a6dd4d380dcf0bbdbdcf6e697556863dc499c296182f081a3
+
+  - name: linux-wallpaperengine
+    buildsystem: simple
+    build-commands:
+      - mkdir -p build/cef
+      - mv cef-prebuilt/* build/cef/
+      - cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/app/lib/linux-wallpaperengine -DBUILD_TESTING=OFF -DCEF_DISTRIBUTION_TYPE=minimal
+      - cmake --build build -j$FLATPAK_BUILDER_N_JOBS
+      - cmake --install build
+      - mkdir -p /app/bin
+      - ln -sf /app/lib/linux-wallpaperengine/linux-wallpaperengine /app/bin/linux-wallpaperengine
+    sources:
+      - type: git
+        url: https://github.com/Almamu/linux-wallpaperengine.git
+        commit: a0ddce586e9ff12e9d31ca6b103f6036cc1b68fe
+      - type: archive
+        only-arches:
+          - x86_64
+        url: https://cef-builds.spotifycdn.com/cef_binary_135.0.17%2Bgcbc1c5b%2Bchromium-135.0.7049.52_linux64_minimal.tar.bz2
+        sha256: 24ac1980e62be7b1aea2c337d6bd4bc770dccd8b37e47c6db94b397f13ec4dc6
+        dest: cef-prebuilt/cef_binary_135.0.17+gcbc1c5b+chromium-135.0.7049.52_linux64_minimal
+      - type: archive
+        only-arches:
+          - aarch64
+        url: https://cef-builds.spotifycdn.com/cef_binary_135.0.17%2Bgcbc1c5b%2Bchromium-135.0.7049.52_linuxarm64_minimal.tar.bz2
+        sha256: 2cae49bed726bb009abcaecb9d698c176503a4ce622193a6b2e652fedf64a03b
+        dest: cef-prebuilt/cef_binary_135.0.17+gcbc1c5b+chromium-135.0.7049.52_linuxarm64_minimal
+
   - name: linux-wallpaperengine-gui
     buildsystem: simple
     build-commands:
