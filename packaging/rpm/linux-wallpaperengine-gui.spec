@@ -9,11 +9,13 @@ BuildArch:      noarch
 
 BuildRequires:  appstream
 BuildRequires:  desktop-file-utils
+BuildRequires:  gobject-introspection
 BuildRequires:  gtk4
 BuildRequires:  libadwaita
 BuildRequires:  python3-devel
 BuildRequires:  python3-gobject
 
+Requires:       gobject-introspection
 Requires:       gtk4
 Requires:       libadwaita
 Requires:       python3
