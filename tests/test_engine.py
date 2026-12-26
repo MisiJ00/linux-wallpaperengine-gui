@@ -665,6 +665,11 @@ class AdvancedFlagsAndPauseTests(unittest.TestCase):
             controller._terminate_pids([3333])
         self.assertEqual(term_calls, [(3333, signal.SIGCONT), (3333, signal.SIGTERM)])
 
+    def test_fallback_binary_paths_includes_flatpak_app_bin(self) -> None:
+        from we_gui.engine import FALLBACK_BINARY_PATHS
+
+        self.assertIn(Path("/app/bin/linux-wallpaperengine"), FALLBACK_BINARY_PATHS)
+
     def test_monitor_geometry_parsing_across_backends(self) -> None:
         from we_gui.engine import _detect_via_wlr_randr, _detect_via_xrandr
 

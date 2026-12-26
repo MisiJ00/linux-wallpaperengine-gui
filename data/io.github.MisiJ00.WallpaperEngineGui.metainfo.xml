@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.MisiJ00.WallpaperEngineGui</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Wallpaper Engine GUI</name>
+  <summary>Browse and apply Steam Wallpaper Engine wallpapers on Linux</summary>
+  <developer id="io.github.misij00">
+    <name>Mustafa</name>
+  </developer>
+  <description>
+    <p>
+      A native GTK4 and Libadwaita desktop manager for linux-wallpaperengine on Wayland and X11.
+      Browse your local library and the Steam Workshop in-app, assign independent wallpapers per
+      display, control audio live via PipeWire, span panoramas across monitors, save profiles, and
+      restore your last session automatically on login.
+    </p>
+    <ul>
+      <li>Multi-monitor overview bar with isolated per-display processes and live audio routing</li>
+      <li>In-app Steam Workshop browser with search, category filters, and live download detection</li>
+      <li>Playlists, timed rotation, multi-monitor profiles, and span mode</li>
+      <li>Local video, GIF, and static image importer via FFmpeg</li>
+      <li>Auto-pause on battery, power-saver profile, GameMode, or custom app rules</li>
+      <li>System tray icon, background autostart, and CLI / D-Bus remote control</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.MisiJ00.WallpaperEngineGui.desktop</launchable>
+  <url type="homepage">https://github.com/MisiJ00/linux-wallpaperengine-gui</url>
+  <url type="bugtracker">https://github.com/MisiJ00/linux-wallpaperengine-gui/issues</url>
+  <url type="vcs-browser">https://github.com/MisiJ00/linux-wallpaperengine-gui</url>
+  <branding>
+    <color type="primary" scheme_preference="light">#e5e7eb</color>
+    <color type="primary" scheme_preference="dark">#1c1d21</color>
+  </branding>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">720</display_length>
+  </requires>
+  <categories>
+    <category>Utility</category>
+    <category>DesktopSettings</category>
+  </categories>
+  <keywords>
+    <keyword>wallpaper</keyword>
+    <keyword>steam</keyword>
+    <keyword>workshop</keyword>
+    <keyword>animated</keyword>
+    <keyword>wayland</keyword>
+  </keywords>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.4.0" date="2026-12-26">
+      <description>
+        <p>In-app Steam Workshop browser, display overview bar, auto-pause rules, multi-monitor profiles, local media importer, span mode, CLI/D-Bus remote control, atomic session restore, and polished studio UI.</p>
+      </description>
+    </release>
+    <release version="0.3.0" date="2026-12-26">
+      <description>
+        <p>Wallpaper-specific properties, favorites, sorting, pause/resume, playlists with timed rotation, async scanning, live download watcher, and StatusNotifierItem system tray.</p>
+      </description>
+    </release>
+    <release version="0.2.0" date="2026-12-25">
+      <description>
+        <p>Multi-monitor switcher, per-monitor audio source control, right-side settings inspector, autostart restoration, and built-in setup assistant.</p>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-12-25">
+      <description>
+        <p>Initial GTK4/Libadwaita preview gallery for Steam Workshop wallpapers.</p>
+      </description>
+    </release>
+  </releases>
+</component>

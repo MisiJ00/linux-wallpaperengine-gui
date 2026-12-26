@@ -11,6 +11,8 @@ gi.require_version("GLib", "2.0")
 
 from gi.repository import Gio, GLib  # noqa: E402
 
+from . import APP_ID  # noqa: E402
+
 SNI_PATH = "/StatusNotifierItem"
 MENU_PATH = "/MenuBar"
 SNI_INTERFACE = "org.kde.StatusNotifierItem"
@@ -194,9 +196,9 @@ class StatusNotifierTray:
         on_next_wallpaper: Callable[[], None],
         on_stop_all: Callable[[], None],
         on_quit: Callable[[], None],
-        app_id: str = "linux-wallpaperengine-gui",
+        app_id: str = APP_ID,
         title: str = "Wallpaper Engine GUI",
-        icon_name: str = "linux-wallpaperengine-gui",
+        icon_name: str = APP_ID,
     ) -> None:
         self._callbacks: dict[int, Callable[[], None]] = {
             MENU_ID_TOGGLE_WINDOW: on_toggle_window,

@@ -89,18 +89,20 @@ Uninstall later:
 ./uninstall.sh
 ```
 
-### Flatpak & AUR Packaging
+### Flatpak, Fedora COPR & AUR Packaging
 
+- **Publishing checklist:** [packaging/PUBLISHING.md](packaging/PUBLISHING.md)
+- **Fedora COPR (RPM):** [packaging/rpm/linux-wallpaperengine-gui.spec](packaging/rpm/linux-wallpaperengine-gui.spec)
 - **Arch Linux (AUR `PKGBUILD`):** [packaging/aur/PKGBUILD](packaging/aur/PKGBUILD) (`linux-wallpaperengine-gui-git`)
 - **Flatpak Manifest & AppStream Metadata:**
-  - [packaging/flatpak/io.github.linux_wallpaperengine_gui.yml](packaging/flatpak/io.github.linux_wallpaperengine_gui.yml)
-  - [data/io.github.linux_wallpaperengine_gui.metainfo.xml](data/io.github.linux_wallpaperengine_gui.metainfo.xml)
+  - [packaging/flatpak/io.github.MisiJ00.WallpaperEngineGui.yml](packaging/flatpak/io.github.MisiJ00.WallpaperEngineGui.yml)
+  - [data/io.github.MisiJ00.WallpaperEngineGui.metainfo.xml](data/io.github.MisiJ00.WallpaperEngineGui.metainfo.xml)
 
 ---
 
 ### CLI & D-Bus Remote Control
 
-Commands talk to the running GUI over session D-Bus (`io.github.linux_wallpaperengine_gui`) and fall back cleanly to headless mode when the GUI is closed:
+Commands talk to the running GUI over session D-Bus (`io.github.MisiJ00.WallpaperEngineGui`) and fall back cleanly to headless mode when the GUI is closed:
 
 | Command | Action |
 | --- | --- |
@@ -135,7 +137,7 @@ Commands talk to the running GUI over session D-Bus (`io.github.linux_wallpapere
 | `src/we_gui/engine.py` | Display detection (with geometry), per-monitor & span process control, pause/resume, PipeWire `pactl` live audio, and Unix socket live settings |
 | `src/we_gui/autostart.py` | XDG autostart `.desktop` management & `restore_last_state()` (incl. span mode) |
 | `src/we_gui/ui/` | GTK4/Libadwaita UI (`main_window.py`, `wallpaper_card.py`, `workshop_view.py`, `playlists_dialog.py`, `profiles_dialog.py`, `setup_assistant.py`, `style.css`) |
-| `tests/` | 103 unit & edge-case tests across 16 test modules |
+| `tests/` | 105 unit & edge-case tests across 16 test modules |
 | `AGENTS.md` | Architecture notes, technical invariants, and contributor/agent handoff guide |
 
 ---

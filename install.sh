@@ -2,15 +2,16 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-APP_ID="io.github.linux_wallpaperengine_gui"
+APP_ID="io.github.MisiJ00.WallpaperEngineGui"
 APP_DIR="$HOME/.local/share/linux-wallpaperengine-gui"
 BIN_DIR="$HOME/.local/bin"
 DESKTOP_DIR="$HOME/.local/share/applications"
 ICON_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
+METAINFO_DIR="$HOME/.local/share/metainfo"
 
-echo "Installing Linux Wallpaper Engine GUI..."
+echo "Installing Linux Wallpaper Engine GUI ($APP_ID)..."
 
-mkdir -p "$APP_DIR" "$BIN_DIR" "$DESKTOP_DIR" "$ICON_DIR"
+mkdir -p "$APP_DIR" "$BIN_DIR" "$DESKTOP_DIR" "$ICON_DIR" "$METAINFO_DIR"
 
 rm -rf "$APP_DIR/src"
 cp -r "$REPO_DIR/src" "$APP_DIR/src"
@@ -23,10 +24,16 @@ exec /usr/bin/python3 -m we_gui.main "\$@"
 EOF
 chmod +x "$BIN_DIR/linux-wallpaperengine-gui"
 
-cp "$REPO_DIR/data/icons/linux-wallpaperengine-gui.svg" "$ICON_DIR/linux-wallpaperengine-gui.svg"
+# Clean up legacy desktop/icon names from pre-0.4.0 installs
 rm -f "$DESKTOP_DIR/linux-wallpaperengine-gui.desktop"
+rm -f "$DESKTOP_DIR/io.github.linux_wallpaperengine_gui.desktop"
+rm -f "$ICON_DIR/linux-wallpaperengine-gui.svg"
+rm -f "$METAINFO_DIR/io.github.linux_wallpaperengine_gui.metainfo.xml"
+
+cp "$REPO_DIR/data/icons/$APP_ID.svg" "$ICON_DIR/$APP_ID.svg"
+cp "$REPO_DIR/data/$APP_ID.metainfo.xml" "$METAINFO_DIR/$APP_ID.metainfo.xml"
 sed "s|^Exec=.*|Exec=$BIN_DIR/linux-wallpaperengine-gui|" \
-    "$REPO_DIR/data/linux-wallpaperengine-gui.desktop" > "$DESKTOP_DIR/$APP_ID.desktop"
+    "$REPO_DIR/data/$APP_ID.desktop" > "$DESKTOP_DIR/$APP_ID.desktop"
 
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$DESKTOP_DIR" || true

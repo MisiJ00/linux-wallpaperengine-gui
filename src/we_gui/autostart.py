@@ -7,6 +7,7 @@ import os
 import time
 from pathlib import Path
 
+from . import APP_ID
 from .config import load_config
 from .engine import WallpaperEngineController
 from .models import AppConfig, Wallpaper, WallpaperSettings
@@ -68,7 +69,7 @@ def enable_autostart(exec_cmd: str | None = None) -> Path:
             "Name=Wallpaper Engine GUI (Restore)",
             "Comment=Restore active Wallpaper Engine wallpapers on login",
             f"Exec={cmd}",
-            "Icon=linux-wallpaperengine-gui",
+            f"Icon={APP_ID}",
             "Terminal=false",
             "NoDisplay=true",
             "Hidden=false",
@@ -89,8 +90,47 @@ def disable_autostart() -> None:
     get_autostart_file().unlink(missing_ok=True)
 
 
+def is_running_in_flatpak() -> bool:
+    """Return True when running inside a Flatpak sandbox."""
+    return Path("/.flatpak-info").is_file()
+
+
+def _request_portal_background(autostart: bool) -> bool:
+    """Request autostart via org.freedesktop.portal.Background inside Flatpak."""
+    try:
+        import gi
+
+        gi.require_version("Gio", "2.0")
+        from gi.repository import Gio, GLib
+
+        conn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        options = {
+            "reason": GLib.Variant("s", "Restore active wallpapers on login"),
+            "autostart": GLib.Variant("b", bool(autostart)),
+            "background": GLib.Variant("b", True),
+            "commandline": GLib.Variant("as", ["linux-wallpaperengine-gui", "--restore"]),
+        }
+        conn.call_sync(
+            "org.freedesktop.portal.Desktop",
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.Background",
+            "RequestBackground",
+            GLib.Variant("(sa{sv})", ("", options)),
+            None,
+            Gio.DBusCallFlags.NONE,
+            2000,
+            None,
+        )
+        return True
+    except Exception:
+        return False
+
+
 def set_autostart(enabled: bool) -> bool:
     """Enable or disable autostart and return the resulting enabled state."""
+    if is_running_in_flatpak():
+        if _request_portal_background(enabled):
+            return bool(enabled)
     if enabled:
         enable_autostart()
     else:

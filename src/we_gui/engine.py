@@ -38,6 +38,7 @@ _XRANDR_GEOM_RE = re.compile(r"\b(\d+)x(\d+)\+(-?\d+)\+(-?\d+)\b")
 _SCREEN_ROOT_RE = re.compile(r"--screen-root\s+(\S+)")
 
 FALLBACK_BINARY_PATHS: tuple[Path, ...] = (
+    Path("/app/bin/linux-wallpaperengine"),
     Path("/usr/local/bin/linux-wallpaperengine"),
     Path("/usr/bin/linux-wallpaperengine"),
     Path.home() / "linux-wallpaperengine/build/output/linux-wallpaperengine",

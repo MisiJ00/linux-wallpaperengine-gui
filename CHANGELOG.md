@@ -2,9 +2,10 @@
 
 All notable changes to **Linux Wallpaper Engine GUI** are documented in this file.
 
-## [0.4.0] — Unreleased
+## [0.4.0] — 2026-12-26
 
 ### Added
+- **Software store packaging & CI/Release automation:** Migrated App-ID to Flathub-verifiable `io.github.MisiJ00.WallpaperEngineGui`, bumped version to `0.4.0`, added Fedora COPR RPM spec (`packaging/rpm/linux-wallpaperengine-gui.spec`), updated Flathub-ready Flatpak manifest (`runtime-version: '48'`, network/UPower/GameMode/SNI permissions, no `org.freedesktop.Flatpak` host escape), updated AUR `PKGBUILD`, added GitHub Actions CI & Release workflow (`.github/workflows/ci-and-release.yml`), added Flatpak Background Portal autostart support, added `/app/bin/linux-wallpaperengine` fallback discovery, and wrote `packaging/PUBLISHING.md`.
 - **UI/UX craft polish pass:** De-cluttered HeaderBar with a native `Gio.Menu` primary menu (`open-menu-symbolic`), replaced Unicode `★` filter glyph with `starred-symbolic`, split Inspector quick actions into clean multi-display buttons + utility pill bar (fixes narrow-sidebar overflow), integrated `DisplayOverviewBar` seamlessly onto the gallery canvas, refined `12px`/`11px`/`6px` nested radii & neutral hover elevation across `style.css`, bumped gallery cards to `184×104` and overview tiles to `88×50`, and added a native `Adw.ShortcutsDialog` (`Ctrl+?`).
 - **Multi-monitor startup overview bar:** Added `DisplayOverviewBar` (`src/we_gui/ui/display_overview.py`) at the top of the Library showing every connected display left-to-right with its live `80×45` thumbnail (`CoverThumbnailPaintable`), resolution, active wallpaper title, audio icon, and collapse toggle.
 - **Background-only autostart & atomic session restore:** Added `StartupNotify=false`, `X-GNOME-Autostart-Delay=2`, and `wait_for_displays=True` retry in `--restore`; atomic `fsync` + `os.replace()` config saves; `last_selected_monitor` persistence; `SIGTERM`/`SIGINT`/`SIGHUP` session-save handlers; and automatic last-session restore when reopening the GUI.

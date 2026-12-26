@@ -82,6 +82,23 @@ class AutostartDesktopEntryTests(unittest.TestCase):
                 self.assertFalse(set_autostart(False))
                 self.assertFalse(path.exists())
 
+    def test_set_autostart_uses_portal_when_in_flatpak(self) -> None:
+        from we_gui.autostart import is_running_in_flatpak
+
+        with (
+            patch("we_gui.autostart.Path.is_file", return_value=True),
+        ):
+            self.assertTrue(is_running_in_flatpak())
+
+        with (
+            patch("we_gui.autostart.is_running_in_flatpak", return_value=True),
+            patch("we_gui.autostart._request_portal_background", return_value=True) as mock_portal,
+        ):
+            self.assertTrue(set_autostart(True))
+            mock_portal.assert_called_once_with(True)
+            self.assertFalse(set_autostart(False))
+            mock_portal.assert_called_with(False)
+
     def test_enable_autostart_prefers_local_bin_when_installed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fake_home = Path(tmp) / "home"

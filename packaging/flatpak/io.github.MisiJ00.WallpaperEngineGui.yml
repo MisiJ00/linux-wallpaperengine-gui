@@ -1,0 +1,51 @@
+app-id: io.github.MisiJ00.WallpaperEngineGui
+runtime: org.gnome.Platform
+runtime-version: '48'
+sdk: org.gnome.Sdk
+command: linux-wallpaperengine-gui
+
+add-extensions:
+  org.freedesktop.Platform.ffmpeg-full:
+    directory: lib/ffmpeg
+    version: '24.08'
+    add-ld-path: .
+    no-autodownload: true
+    autodelete: false
+
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --filesystem=~/.local/share/Steam/steamapps/workshop/content/431960:ro
+  - --filesystem=~/.local/share/Steam/steamapps/libraryfolders.vdf:ro
+  - --filesystem=~/.steam/steam/steamapps/workshop/content/431960:ro
+  - --filesystem=~/.steam/steam/steamapps/libraryfolders.vdf:ro
+  - --filesystem=~/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/workshop/content/431960:ro
+  - --filesystem=~/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/libraryfolders.vdf:ro
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --talk-name=com.feralinteractive.GameMode
+  - --system-talk-name=org.freedesktop.UPower
+  - --system-talk-name=org.freedesktop.UPower.PowerProfiles
+
+modules:
+  - name: linux-wallpaperengine-gui
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/lib/ffmpeg /app/share/linux-wallpaperengine-gui /app/bin /app/share/applications /app/share/icons/hicolor/scalable/apps /app/share/metainfo
+      - cp -r src /app/share/linux-wallpaperengine-gui/src
+      - |
+        cat > /app/bin/linux-wallpaperengine-gui <<'EOF'
+        #!/usr/bin/env bash
+        export PYTHONPATH="/app/share/linux-wallpaperengine-gui/src${PYTHONPATH:+:$PYTHONPATH}"
+        exec python3 -m we_gui.main "$@"
+        EOF
+      - chmod +x /app/bin/linux-wallpaperengine-gui
+      - install -Dm644 data/io.github.MisiJ00.WallpaperEngineGui.desktop /app/share/applications/io.github.MisiJ00.WallpaperEngineGui.desktop
+      - install -Dm644 data/icons/io.github.MisiJ00.WallpaperEngineGui.svg /app/share/icons/hicolor/scalable/apps/io.github.MisiJ00.WallpaperEngineGui.svg
+      - install -Dm644 data/io.github.MisiJ00.WallpaperEngineGui.metainfo.xml /app/share/metainfo/io.github.MisiJ00.WallpaperEngineGui.metainfo.xml
+    sources:
+      - type: dir
+        path: ../..

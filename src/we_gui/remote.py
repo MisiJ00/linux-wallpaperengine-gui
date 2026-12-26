@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import random
 
+from . import APP_ID
 from .config import load_config, save_config
 from .engine import WallpaperEngineController, detect_monitors
 from .importer import import_local_media
@@ -15,13 +16,13 @@ from .profiles import get_profile, resolve_profile_assignments
 from .scanner import scan_wallpapers
 from .span import prepare_span_wallpapers
 
-REMOTE_BUS_NAME = "io.github.linux_wallpaperengine_gui"
-REMOTE_OBJECT_PATH = "/io/github/linux_wallpaperengine_gui/Remote"
-REMOTE_INTERFACE = "io.github.linux_wallpaperengine_gui.Remote"
+REMOTE_BUS_NAME = APP_ID
+REMOTE_OBJECT_PATH = "/io/github/MisiJ00/WallpaperEngineGui/Remote"
+REMOTE_INTERFACE = "io.github.MisiJ00.WallpaperEngineGui.Remote"
 
 REMOTE_XML = """
 <node>
-  <interface name="io.github.linux_wallpaperengine_gui.Remote">
+  <interface name="io.github.MisiJ00.WallpaperEngineGui.Remote">
     <method name="Next">
       <arg type="s" name="monitor" direction="in"/>
       <arg type="b" name="ok" direction="out"/>

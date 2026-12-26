@@ -6,7 +6,7 @@ This document captures the architecture, hard-won technical invariants, UI desig
 
 ## 1. Project Overview
 
-- **App:** `linux-wallpaperengine-gui` (`v0.2.0`, `APP_ID = "io.github.linux_wallpaperengine_gui"`)
+- **App:** `linux-wallpaperengine-gui` (`v0.4.0`, `APP_ID = "io.github.MisiJ00.WallpaperEngineGui"`)
 - **Stack:** Python 3.10+, GTK4, Libadwaita (`Adw`), PipeWire/PulseAudio (`pactl`), XDG Autostart, Flatpak
 - **Backend:** Wraps [`Almamu/linux-wallpaperengine`](https://github.com/Almamu/linux-wallpaperengine) (local patched C++ build at `/home/mustafa/linux-wallpaperengine`, also fully compatible with unpatched upstream builds).
 
@@ -33,7 +33,7 @@ This document captures the architecture, hard-won technical invariants, UI desig
 | `src/we_gui/profiles.py` | Pure multi-monitor profile/preset CRUD and resolution helpers. |
 | `src/we_gui/importer.py` | Local video, GIF, and static image importer (`ffmpeg`) with strict path-safe deletion. |
 | `src/we_gui/span.py` | Multi-monitor span crop geometry math and cached per-monitor FFmpeg video slicing. |
-| `src/we_gui/remote.py` | Session D-Bus remote control service (`io.github.linux_wallpaperengine_gui.Remote`) and CLI runner with headless fallback. |
+| `src/we_gui/remote.py` | Session D-Bus remote control service (`io.github.MisiJ00.WallpaperEngineGui.Remote`) and CLI runner with headless fallback. |
 | `src/we_gui/playlists.py` | Pure playlist CRUD and sequential/random rotation selection helpers. |
 | `src/we_gui/tray.py` | Zero-dependency `Gio.DBus` `StatusNotifierItem` + `com.canonical.dbusmenu` tray icon. |
 | `src/we_gui/engine.py` | Engine binary discovery, display detection with geometry (`cosmic-randr`, `wlr-randr`, `xrandr`, DRM), per-monitor & span process management, pause/resume (`SIGSTOP`/`SIGCONT` + `/proc/<pid>/stat` detection), seamless overlap swap, live PipeWire audio routing (`pactl`), and live Unix socket control. |
@@ -47,9 +47,12 @@ This document captures the architecture, hard-won technical invariants, UI desig
 | `src/we_gui/ui/setup_assistant.py` | Built-in `SetupAssistantDialog` for live environment checks, custom binary path, extra Workshop folders, and build instructions. |
 | `src/we_gui/ui/style.css` | GTK4/Libadwaita stylesheet (zero CSS parser warnings). |
 | `data/` | `.desktop` entry, flat graphite SVG icon, and AppStream `metainfo.xml`. |
-| `packaging/flatpak/` | Flatpak manifest (`io.github.linux_wallpaperengine_gui.yml`). |
-| `install.sh` / `uninstall.sh` | Per-user installer into `~/.local/{share,bin}` using `/usr/bin/python3` and Wayland-matching `io.github.linux_wallpaperengine_gui.desktop`. |
-| `tests/` | 103 unit & edge-case tests (`test_scanner.py`, `test_watcher.py`, `test_workshop.py`, `test_wallpaper_card.py`, `test_session_and_overview.py`, `test_auto_pause.py`, `test_profiles.py`, `test_importer.py`, `test_span.py`, `test_remote.py`, `test_playlists.py`, `test_tray.py`, `test_engine.py`, `test_config.py`, `test_autostart.py`, `test_edge_cases.py`). |
+| `packaging/flatpak/` | Flathub-ready Flatpak manifest (`io.github.MisiJ00.WallpaperEngineGui.yml`). |
+| `packaging/rpm/` | Fedora COPR RPM spec (`linux-wallpaperengine-gui.spec`). |
+| `packaging/PUBLISHING.md` | Store publishing guide (GitHub Releases, Fedora COPR, Flathub, AUR). |
+| `.github/workflows/` | Automated Fedora CI, RPM build, Flatpak build, and tag release workflow. |
+| `install.sh` / `uninstall.sh` | Per-user installer into `~/.local/{share,bin}` using `/usr/bin/python3` and Wayland-matching `io.github.MisiJ00.WallpaperEngineGui.desktop`. |
+| `tests/` | 105 unit & edge-case tests (`test_scanner.py`, `test_watcher.py`, `test_workshop.py`, `test_wallpaper_card.py`, `test_session_and_overview.py`, `test_auto_pause.py`, `test_profiles.py`, `test_importer.py`, `test_span.py`, `test_remote.py`, `test_playlists.py`, `test_tray.py`, `test_engine.py`, `test_config.py`, `test_autostart.py`, `test_edge_cases.py`). |
 
 ---
 
@@ -145,7 +148,7 @@ Reinstall user launcher after changes:
 - [x] Multi-monitor profiles / presets (`ProfilesDialog`)
 - [x] Local media importer (video, GIF, static images via `ffmpeg`) with safe deletion
 - [x] Multi-monitor span mode (crop geometry, cached slicing, synchronized single-process playback, autostart restore)
-- [x] CLI & D-Bus remote control (`io.github.linux_wallpaperengine_gui.Remote`) with headless fallback
+- [x] CLI & D-Bus remote control (`io.github.MisiJ00.WallpaperEngineGui.Remote`) with headless fallback
 - [x] Comprehensive edge-case test suite (89 tests passing)
 
 ### Recommended Next Steps for Future Agents
