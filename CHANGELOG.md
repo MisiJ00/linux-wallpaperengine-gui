@@ -5,6 +5,12 @@ All notable changes to **Linux Wallpaper Engine GUI** are documented in this fil
 ## [0.3.0] — Unreleased
 
 ### Added
+- **Favorites, sorting, random & quick actions:** Favorite filter (`★`) & card badges, `A–Z` / `Z–A` / `Newest` / `Favorites` sorting (`FlowBox.set_sort_func`), random wallpaper button (`Ctrl+Shift+R`), `Apply to all`, open folder & Steam Workshop links, and hover-only animated GIF previews.
+- **Pause/Resume & advanced engine flags:** Safe `SIGSTOP`/`SIGCONT` pause/resume (`Ctrl+P`) with `SIGCONT` before `SIGTERM` on stop; collapsed inspector expander for `--clamp`, `--disable-mouse`, `--disable-parallax`, `--disable-particles`, and `--no-audio-processing`.
+- **Keyboard shortcuts:** `Ctrl+F` (search), `Ctrl+R` (rescan), `Ctrl+M` (mute), `Ctrl+P` (pause/resume), `Ctrl+Shift+R` (random), `Ctrl+L` (playlists), `Ctrl+Q` (quit).
+- **Async Workshop scanning & live download watcher:** Non-blocking background scanning, `Gio.FileMonitor` debounced auto-refresh on Workshop downloads, and `Browse Steam Workshop` launcher.
+- **Playlists & timed rotation:** Named playlists with sequential/random order, per-monitor rotation timers (pauses silently when wallpapers are paused), `PlaylistsDialog`, `Next` button, and inspector playlist popover.
+- **System tray & background mode:** Zero-dependency `Gio.DBus` `StatusNotifierItem` + `com.canonical.dbusmenu` tray icon, `Keep running in tray` toggle, and `--minimized` startup flag.
 - **Wallpaper-specific properties in the right inspector:** Reads `general.properties` (and `general.localization`) from each wallpaper's `project.json` and renders native GTK4 controls (`slider`, `bool`, `combo`, `color`, `text`), persisted per wallpaper and passed to `linux-wallpaperengine` via `--set-property`.
 - **AUR packaging:** Added `packaging/aur/PKGBUILD` for `linux-wallpaperengine-gui-git`.
 - **Community & release docs:** Added `CHANGELOG.md`, `CONTRIBUTING.md`, `AGENTS.md`, and GitHub issue templates.

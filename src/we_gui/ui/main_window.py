@@ -32,6 +32,7 @@ from ..models import (  # noqa: E402
 )
 from ..playlists import get_playlist, pick_next_wallpaper, toggle_wallpaper_in_playlist  # noqa: E402
 from ..scanner import get_workshop_dirs, load_wallpaper_properties, scan_wallpapers  # noqa: E402
+from ..tray import StatusNotifierTray  # noqa: E402
 from ..watcher import WorkshopWatcher, open_steam_workshop  # noqa: E402
 from .playlists_dialog import PlaylistsDialog  # noqa: E402
 from .setup_assistant import SetupAssistantDialog  # noqa: E402
@@ -78,6 +79,16 @@ class MainWindow(Adw.ApplicationWindow):
         self._watcher = WorkshopWatcher(self._on_workshop_fs_change)
         self._playlist_timers: dict[str, int] = {}
         self._playlist_timer_specs: dict[str, tuple[str, int]] = {}
+        self._quitting: bool = False
+        self._tray = StatusNotifierTray(
+            on_toggle_window=self._on_tray_toggle_window,
+            on_toggle_mute=self._on_shortcut_mute,
+            on_toggle_pause=self._on_shortcut_pause,
+            on_next_wallpaper=self._on_next_playlist_clicked,
+            on_stop_all=self._on_stop_all_clicked,
+            on_quit=self._on_quit_app,
+        )
+        self._tray_active: bool = self._tray.start()
         self._fps_buttons: dict[int, Gtk.ToggleButton] = {}
         self._scaling_buttons: dict[ScalingMode, Gtk.ToggleButton] = {}
         self._clamp_buttons: dict[ClampMode, Gtk.ToggleButton] = {}
@@ -90,14 +101,57 @@ class MainWindow(Adw.ApplicationWindow):
         self.connect("close-request", self._on_close_request)
         self._refresh_wallpapers()
 
+    @property
+    def tray_active(self) -> bool:
+        return self._tray_active
+
     def _on_close_request(self, *_args: object) -> bool:
+        if self._config.minimize_to_tray and self._tray_active and not self._quitting:
+            self.set_visible(False)
+            self._update_tray_state()
+            return True
+        self._on_quit_app()
+        return False
+
+    def _on_quit_app(self, *_args: object) -> None:
+        self._quitting = True
         self._cancel_all_playlist_timers()
         self._watcher.stop()
+        self._tray.stop()
         shutdown_thumbnail_loader()
         app = self.get_application()
         if app is not None:
             app.quit()
-        return False
+
+    def _on_tray_toggle_window(self) -> None:
+        if self.get_visible():
+            self.set_visible(False)
+        else:
+            self.present()
+        self._update_tray_state()
+
+    def _update_tray_state(self) -> None:
+        if not self._tray_active:
+            return
+        has_active = self._engine_running and bool(self._config.active_wallpapers)
+        is_paused = self._engine.is_paused()
+        has_playlist = bool(self._config.active_playlists)
+        is_muted = not bool(self._config.audio_monitor)
+        if has_active:
+            n = len(self._config.active_wallpapers)
+            tooltip = f"{n} display{'s' if n != 1 else ''} active"
+            if is_paused:
+                tooltip += " (paused)"
+        else:
+            tooltip = "Idle"
+        self._tray.update_state(
+            window_visible=self.get_visible(),
+            is_muted=is_muted,
+            is_paused=is_paused,
+            has_active=has_active,
+            has_playlist=has_playlist,
+            tooltip=tooltip,
+        )
 
     def _default_monitor_name(self) -> str:
         if self._monitors:
@@ -651,6 +705,24 @@ class MainWindow(Adw.ApplicationWindow):
         autostart_row.append(self._autostart_switch)
         session_group.append(autostart_row)
 
+        tray_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        tray_lbl = Gtk.Label(label="Keep running in tray")
+        tray_lbl.add_css_class("settings-label")
+        tray_lbl.set_xalign(0)
+        tray_lbl.set_hexpand(True)
+        self._tray_switch = Gtk.Switch()
+        self._tray_switch.set_valign(Gtk.Align.CENTER)
+        self._tray_switch.set_sensitive(self._tray_active)
+        self._tray_switch.set_tooltip_text(
+            "Hide to the system tray when closing the window"
+            if self._tray_active
+            else "No system tray (StatusNotifierWatcher) detected in this session"
+        )
+        self._tray_switch.connect("notify::active", self._on_tray_switch_toggled)
+        tray_row.append(tray_lbl)
+        tray_row.append(self._tray_switch)
+        session_group.append(tray_row)
+
         setup_btn = Gtk.Button(label="Setup & paths…")
         setup_btn.add_css_class("action-btn")
         setup_btn.add_css_class("flat")
@@ -700,7 +772,7 @@ class MainWindow(Adw.ApplicationWindow):
             ("toggle-pause", ["<Control>p"], self._on_shortcut_pause),
             ("random-wallpaper", ["<Control><Shift>r"], self._on_random_wallpaper),
             ("open-playlists", ["<Control>l"], self._on_open_playlists_dialog),
-            ("quit-app", ["<Control>q"], self._on_close_request),
+            ("quit-app", ["<Control>q"], self._on_quit_app),
         ]
         for name, accels, callback in shortcuts:
             action = Gio.SimpleAction.new(name, None)
@@ -1052,6 +1124,7 @@ class MainWindow(Adw.ApplicationWindow):
             self._status_summary.set_label(f"{len(self._wallpapers)} wallpapers")
 
         self._sync_settings_ui()
+        self._update_tray_state()
 
     def _current_settings(self) -> WallpaperSettings:
         active_id = self._active_wallpaper_for(self._selected_monitor)
@@ -1183,6 +1256,7 @@ class MainWindow(Adw.ApplicationWindow):
             self._fullscreen_pause_switch.set_active(not cfg.no_fullscreen_pause)
             self._automute_switch.set_active(not cfg.no_automute)
             self._autostart_switch.set_active(is_autostart_enabled())
+            self._tray_switch.set_active(self._config.minimize_to_tray)
             self._sync_wallpaper_properties_ui(active_wp, cfg)
         finally:
             self._syncing_settings_ui = False
@@ -1453,6 +1527,7 @@ class MainWindow(Adw.ApplicationWindow):
                 self._config.default_settings.silent = False
         save_config(self._config)
         self._sync_settings_ui()
+        self._update_tray_state()
 
         assignments = self._running_assignments()
         if assignments:
@@ -1476,6 +1551,7 @@ class MainWindow(Adw.ApplicationWindow):
         save_config(self._config)
         self._rendered_props_wp_id = None
         self._sync_settings_ui()
+        self._update_tray_state()
         if self._engine_running:
             defaults = self._config.default_settings
             audio_ok = True
@@ -1591,6 +1667,7 @@ class MainWindow(Adw.ApplicationWindow):
         target.fps = fps
         save_config(self._config)
         self._sync_settings_ui()
+        self._update_tray_state()
         if not (
             self._engine_running
             and self._engine.send_live_settings(self._selected_monitor, target, fields={"fps"})
@@ -1606,6 +1683,7 @@ class MainWindow(Adw.ApplicationWindow):
         target.scaling = mode
         save_config(self._config)
         self._sync_settings_ui()
+        self._update_tray_state()
         if not (
             self._engine_running
             and self._engine.send_live_settings(self._selected_monitor, target, fields={"scaling"})
@@ -1621,6 +1699,7 @@ class MainWindow(Adw.ApplicationWindow):
         target.clamp = mode
         save_config(self._config)
         self._sync_settings_ui()
+        self._update_tray_state()
         self._reapply_running_with_current_settings()
 
     def _on_engine_flag_toggled(
@@ -1635,6 +1714,7 @@ class MainWindow(Adw.ApplicationWindow):
         setattr(target, attr_name, value)
         save_config(self._config)
         self._sync_settings_ui()
+        self._update_tray_state()
         self._reapply_running_with_current_settings()
 
     def _on_sort_changed(self, dropdown: Gtk.DropDown, _pspec: object) -> None:
@@ -1752,6 +1832,7 @@ class MainWindow(Adw.ApplicationWindow):
         target.no_fullscreen_pause = no_fullscreen_pause
         save_config(self._config)
         self._sync_settings_ui()
+        self._update_tray_state()
         if not (
             self._engine_running
             and self._engine.send_live_settings(
@@ -1770,6 +1851,7 @@ class MainWindow(Adw.ApplicationWindow):
         target.no_automute = no_automute
         save_config(self._config)
         self._sync_settings_ui()
+        self._update_tray_state()
         if not (
             self._engine_running
             and self._engine.send_live_settings(
@@ -1785,6 +1867,17 @@ class MainWindow(Adw.ApplicationWindow):
         self._config.autostart_enabled = enabled
         save_config(self._config)
         self._show_toast("Autostart enabled" if enabled else "Autostart disabled")
+
+    def _on_tray_switch_toggled(self, switch: Gtk.Switch, _pspec: object) -> None:
+        if self._syncing_settings_ui:
+            return
+        self._config.minimize_to_tray = switch.get_active()
+        save_config(self._config)
+        self._show_toast(
+            "Will keep running in tray"
+            if self._config.minimize_to_tray
+            else "Closing window will quit"
+        )
 
     def _cancel_all_playlist_timers(self) -> None:
         for timer_id in self._playlist_timers.values():
@@ -1943,6 +2036,7 @@ class MainWindow(Adw.ApplicationWindow):
                 target.volume = 50
         save_config(self._config)
         self._sync_settings_ui()
+        self._update_tray_state()
 
         assignments = self._running_assignments()
         if assignments:

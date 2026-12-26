@@ -13,7 +13,7 @@ def _run_restore() -> int:
     return 0
 
 
-def _run_gui() -> int:
+def _run_gui(start_minimized: bool = False) -> int:
     import gi
 
     gi.require_version("Gtk", "4.0")
@@ -31,6 +31,7 @@ def _run_gui() -> int:
         def __init__(self) -> None:
             super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
             self._window: MainWindow | None = None
+            self._first_activate: bool = True
 
         def do_startup(self) -> None:
             Adw.Application.do_startup(self)
@@ -39,7 +40,14 @@ def _run_gui() -> int:
         def do_activate(self) -> None:
             if self._window is None:
                 self._window = MainWindow(application=self)
+            if self._first_activate and start_minimized and self._window.tray_active:
+                self._first_activate = False
+                self._window.set_visible(False)
+                self._window._update_tray_state()
+                return
+            self._first_activate = False
             self._window.present()
+            self._window._update_tray_state()
 
         def do_shutdown(self) -> None:
             shutdown_thumbnail_loader()
@@ -60,13 +68,15 @@ def _run_gui() -> int:
                 )
 
     app = WallpaperEngineApplication()
-    return app.run(sys.argv)
+    gtk_argv = [arg for arg in sys.argv if arg != "--minimized"]
+    return app.run(gtk_argv)
 
 
 def main() -> int:
     if "--restore" in sys.argv[1:]:
         return _run_restore()
-    return _run_gui()
+    start_minimized = "--minimized" in sys.argv[1:]
+    return _run_gui(start_minimized=start_minimized)
 
 
 if __name__ == "__main__":
