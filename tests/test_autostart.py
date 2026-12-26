@@ -252,6 +252,39 @@ class RestoreLastStateTests(unittest.TestCase):
         mock_load.assert_called_once_with()
         mock_ctrl.apply_all.assert_called_once()
 
+    def test_restore_span_mode_and_fallback_when_missing(self) -> None:
+        from we_gui.models import Monitor
+
+        wp = Wallpaper(id="span1", title="Wide", wallpaper_type="scene", path=Path("/tmp/s"))
+        cfg = AppConfig(
+            span_mode=True,
+            span_wallpaper_id="span1",
+            audio_monitor="DP-1",
+            active_wallpapers={"DP-1": "span1"},
+        )
+        mons = [
+            Monitor(name="DP-1", x=0, y=0, width=1920, height=1080),
+            Monitor(name="DP-2", x=1920, y=0, width=1920, height=1080),
+        ]
+        mock_ctrl = MagicMock()
+        mock_ctrl.binary = Path("/usr/local/bin/linux-wallpaperengine")
+        with (
+            patch("we_gui.autostart.WallpaperEngineController", return_value=mock_ctrl),
+            patch("we_gui.autostart.scan_wallpapers", return_value=[wp]),
+            patch("we_gui.engine.detect_monitors", return_value=mons),
+        ):
+            restored = restore_last_state(cfg)
+        self.assertEqual(restored, 2)
+        mock_ctrl.apply_span.assert_called_once()
+
+        # Deleted span wallpaper falls back cleanly to active_wallpapers / 0
+        cfg_missing = AppConfig(span_mode=True, span_wallpaper_id="deleted", active_wallpapers={})
+        with (
+            patch("we_gui.autostart.WallpaperEngineController", return_value=mock_ctrl),
+            patch("we_gui.autostart.scan_wallpapers", return_value=[]),
+        ):
+            self.assertEqual(restore_last_state(cfg_missing), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

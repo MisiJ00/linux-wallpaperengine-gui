@@ -40,6 +40,7 @@ from ..importer import (  # noqa: E402
 from ..playlists import get_playlist, pick_next_wallpaper, toggle_wallpaper_in_playlist  # noqa: E402
 from ..profiles import get_profile, resolve_profile_assignments  # noqa: E402
 from ..scanner import get_workshop_dirs, load_wallpaper_properties, scan_wallpapers  # noqa: E402
+from ..span import prepare_span_wallpapers  # noqa: E402
 from ..tray import StatusNotifierTray  # noqa: E402
 from ..watcher import WorkshopWatcher, open_steam_workshop  # noqa: E402
 from .playlists_dialog import PlaylistsDialog  # noqa: E402
@@ -499,6 +500,13 @@ class MainWindow(Adw.ApplicationWindow):
         self._apply_all_btn.set_tooltip_text("Apply this wallpaper to all connected displays")
         self._apply_all_btn.connect("clicked", self._on_apply_to_all_clicked)
         self._inspector_quick_actions.append(self._apply_all_btn)
+
+        self._span_btn = Gtk.Button(label="Span")
+        self._span_btn.add_css_class("flat")
+        self._span_btn.add_css_class("action-btn")
+        self._span_btn.set_tooltip_text("Span this wallpaper across all connected displays")
+        self._span_btn.connect("clicked", self._on_span_clicked)
+        self._inspector_quick_actions.append(self._span_btn)
 
         open_folder_btn = Gtk.Button(icon_name="folder-open-symbolic")
         open_folder_btn.add_css_class("flat")
@@ -1314,6 +1322,8 @@ class MainWindow(Adw.ApplicationWindow):
             label = f"{n} {suffix}"
             if active_pl_name:
                 label += f" · {active_pl_name}"
+            if self._config.span_mode:
+                label += " · Span"
             if paused:
                 label += f" · Paused ({pause_reason})" if pause_reason else " · Paused"
             self._status_summary.set_label(label)
@@ -1402,6 +1412,7 @@ class MainWindow(Adw.ApplicationWindow):
                 )
                 self._inspector_quick_actions.set_visible(True)
                 self._apply_all_btn.set_visible(len(self._monitors) > 1)
+                self._span_btn.set_visible(len(self._monitors) > 1)
                 self._open_workshop_btn.set_visible(active_wp.id.isdigit())
                 self._inspector_playlist_btn.set_visible(bool(self._config.playlists))
                 self._delete_local_btn.set_visible(is_local_wallpaper(active_wp))
@@ -1956,6 +1967,8 @@ class MainWindow(Adw.ApplicationWindow):
         assignments = {mon.name: wp for mon in self._monitors}
         settings = self._config.effective_settings(wp.id)
         self._engine_running = True
+        self._config.span_mode = False
+        self._config.span_wallpaper_id = ""
         self._config.active_wallpapers = {m: w.id for m, w in assignments.items()}
         save_config(self._config)
         self._sync_active_indicators()
@@ -1964,6 +1977,54 @@ class MainWindow(Adw.ApplicationWindow):
             settings,
             toast_on_success=f"Applied {wp.title} to all displays",
         )
+
+    def _on_span_clicked(self, *_args: object) -> None:
+        active_id = self._active_wallpaper_for(self._selected_monitor)
+        wp = self._wallpapers_by_id.get(active_id) if active_id else None
+        if wp is None or len(self._monitors) < 2:
+            return
+        self._apply_span_wallpaper(wp, show_toast=True)
+
+    def _apply_span_wallpaper(
+        self,
+        wp: Wallpaper,
+        *,
+        show_toast: bool = True,
+        custom_toast: str | None = None,
+    ) -> None:
+        if len(self._monitors) < 2:
+            return
+        self._apply_seq += 1
+        seq = self._apply_seq
+        monitors = list(self._monitors)
+        settings = replace(self._config.effective_settings(wp.id))
+        allow_audio = bool(self._config.audio_monitor) and not settings.silent
+
+        self._config.span_mode = True
+        self._config.span_wallpaper_id = wp.id
+        self._config.active_wallpapers = {m.name: wp.id for m in monitors}
+        self._engine_running = True
+        save_config(self._config)
+        self._sync_active_indicators()
+        if show_toast:
+            self._show_toast("Preparing span wallpaper…")
+
+        def worker() -> None:
+            try:
+                span_assignments, cropped = prepare_span_wallpapers(wp, monitors)
+                self._engine.apply_span(span_assignments, settings, allow_audio=allow_audio)
+            except FileNotFoundError:
+                GLib.idle_add(self._on_apply_missing_binary, seq)
+                return
+            except Exception as exc:
+                GLib.idle_add(self._on_apply_error, seq, str(exc))
+                return
+            msg = custom_toast or (
+                f"Spanning {wp.title} (cropped)" if cropped else f"Spanning {wp.title} (synced)"
+            )
+            GLib.idle_add(self._on_apply_done, seq, msg if show_toast else None)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _on_open_wallpaper_folder(self, *_args: object) -> None:
         active_id = self._active_wallpaper_for(self._selected_monitor)
@@ -1995,6 +2056,8 @@ class MainWindow(Adw.ApplicationWindow):
         assignments[monitor] = chosen
         settings = self._config.effective_settings(chosen.id)
         self._engine_running = True
+        self._config.span_mode = False
+        self._config.span_wallpaper_id = ""
         self._config.active_wallpapers = {m: w.id for m, w in assignments.items()}
         if not self._config.audio_monitor and not settings.silent:
             self._config.audio_monitor = monitor
@@ -2207,6 +2270,8 @@ class MainWindow(Adw.ApplicationWindow):
         assignments[monitor] = wp
         settings = self._config.effective_settings(wp.id)
         self._engine_running = True
+        self._config.span_mode = False
+        self._config.span_wallpaper_id = ""
         self._config.active_wallpapers = {m: w.id for m, w in assignments.items()}
         if not self._config.audio_monitor and not settings.silent:
             self._config.audio_monitor = monitor
@@ -2306,6 +2371,13 @@ class MainWindow(Adw.ApplicationWindow):
         msg = f"Applied profile {prof.name}"
         if warnings:
             msg += f" ({len(warnings)} skipped)"
+        if prof.span_mode and prof.span_wallpaper_id and prof.span_wallpaper_id in self._wallpapers_by_id:
+            self._apply_span_wallpaper(
+                self._wallpapers_by_id[prof.span_wallpaper_id],
+                show_toast=show_toast,
+                custom_toast=msg,
+            )
+            return True, msg
         self._apply_async(
             assignments,
             self._current_settings(),
@@ -2391,6 +2463,8 @@ class MainWindow(Adw.ApplicationWindow):
         settings = self._config.effective_settings(wp.id)
 
         self._engine_running = True
+        self._config.span_mode = False
+        self._config.span_wallpaper_id = ""
         self._config.active_wallpapers = {m: w.id for m, w in assignments.items()}
         # If no audio monitor is chosen yet and this wallpaper has audio enabled, assign it here
         if not self._config.audio_monitor and not settings.silent:
@@ -2434,6 +2508,8 @@ class MainWindow(Adw.ApplicationWindow):
         self._engine_running = False
         self._config.active_wallpapers.clear()
         self._config.active_playlists.clear()
+        self._config.span_mode = False
+        self._config.span_wallpaper_id = ""
         self._sync_playlist_timers()
         save_config(self._config)
         self._sync_active_indicators()
@@ -2445,6 +2521,8 @@ class MainWindow(Adw.ApplicationWindow):
         self._engine_running = False
         self._config.active_wallpapers.clear()
         self._config.active_playlists.clear()
+        self._config.span_mode = False
+        self._config.span_wallpaper_id = ""
         self._sync_playlist_timers()
         save_config(self._config)
         self._sync_active_indicators()

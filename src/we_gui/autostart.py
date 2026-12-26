@@ -129,7 +129,7 @@ def restore_last_state(config: AppConfig | None = None) -> int:
     assignments or the linux-wallpaperengine binary cannot be found.
     """
     cfg = config if config is not None else load_config()
-    if not cfg.active_wallpapers:
+    if not cfg.active_wallpapers and not (cfg.span_mode and cfg.span_wallpaper_id):
         return 0
 
     controller = WallpaperEngineController(cfg.binary_path)
@@ -138,6 +138,28 @@ def restore_last_state(config: AppConfig | None = None) -> int:
 
     wallpapers = scan_wallpapers(cfg.custom_workshop_dirs)
     wallpapers_by_id = {wp.id: wp for wp in wallpapers}
+
+    if cfg.span_mode and cfg.span_wallpaper_id:
+        span_wp = wallpapers_by_id.get(cfg.span_wallpaper_id)
+        if span_wp is not None:
+            from .engine import detect_monitors
+            from .span import prepare_span_wallpapers
+
+            monitors = detect_monitors()
+            if len(monitors) >= 2:
+                span_assignments, _cropped = prepare_span_wallpapers(span_wp, monitors)
+                if span_assignments:
+                    span_settings = (
+                        cfg.effective_settings(span_wp.id)
+                        if hasattr(cfg, "effective_settings")
+                        else cfg.default_settings
+                    )
+                    allow_audio = bool(getattr(cfg, "audio_monitor", ""))
+                    controller.apply_span(span_assignments, span_settings, allow_audio=allow_audio)
+                    return len(span_assignments)
+
+    if not cfg.active_wallpapers:
+        return 0
 
     assignments: dict[str, Wallpaper] = {}
     settings_by_monitor: dict[str, WallpaperSettings] = {}

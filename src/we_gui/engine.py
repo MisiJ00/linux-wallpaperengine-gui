@@ -1043,6 +1043,77 @@ class WallpaperEngineController:
 
         return cmd
 
+    def apply_span(
+        self,
+        assignments: dict[str, Wallpaper],
+        settings: WallpaperSettings | None = None,
+        *,
+        allow_audio: bool = True,
+    ) -> list[str]:
+        """Apply spanned wallpapers using a single synchronized engine process."""
+        if not assignments:
+            self.stop()
+            return []
+
+        base_cfg = settings or WallpaperSettings()
+        self._paused = False
+        old_pids = self.get_running_pids()
+        has_pactl = shutil.which("pactl") is not None
+        effective_silent = base_cfg.silent or not allow_audio or base_cfg.volume <= 0
+        launch_cfg = replace(
+            base_cfg,
+            silent=False if has_pactl else effective_silent,
+            volume=LIVE_AUDIO_LAUNCH_VOLUME if has_pactl else base_cfg.volume,
+            properties=dict(base_cfg.properties),
+        )
+        cmd = self.build_multi_command(assignments, launch_cfg)
+
+        log_path = get_config_dir() / "engine.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("w", encoding="utf-8") as log_file:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=log_file,
+                start_new_session=True,
+            )
+
+        with self._audio_lock:
+            self._desired_audio[proc.pid] = (
+                effective_silent,
+                0 if effective_silent else max(0, min(100, base_cfg.volume)),
+            )
+
+        handoff_delay = 0.45 if old_pids else 0.20
+        sync_deadline = time.monotonic() + handoff_delay
+        if has_pactl:
+            self._apply_initial_live_audio({proc.pid: proc}, sync_deadline)
+        else:
+            time.sleep(handoff_delay)
+
+        rc = proc.poll()
+        if rc is not None and rc != 0:
+            detail = self._read_last_log_line(log_path)
+            raise RuntimeError(detail or f"linux-wallpaperengine exited with code {rc}")
+
+        with self._audio_lock:
+            self._audio_monitor = next(iter(assignments.keys())) if allow_audio else ""
+            self._monitor_pids = {mon: proc.pid for mon in assignments}
+            if has_pactl:
+                self._launched_silent = False
+                self._launch_volume = LIVE_AUDIO_LAUNCH_VOLUME
+            else:
+                self._launched_silent = effective_silent
+                self._launch_volume = 0 if effective_silent else max(0, min(100, base_cfg.volume))
+            stale_pids = [pid for pid in old_pids if pid != proc.pid]
+            for pid in stale_pids:
+                self._desired_audio.pop(pid, None)
+
+        if stale_pids:
+            self._terminate_pids(stale_pids)
+
+        return cmd
+
     def stop_monitor(self, monitor: str) -> None:
         """Stop only the engine process targeting a specific monitor."""
         pids = self.get_monitor_pids(monitor)
