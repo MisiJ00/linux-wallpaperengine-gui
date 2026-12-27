@@ -47,7 +47,7 @@ def _decode_pixbuf_from_bytes(data: bytes) -> GdkPixbuf.Pixbuf | None:
         if pixbuf is None:
             return None
         w, h = pixbuf.get_width(), pixbuf.get_height()
-        max_dim = CARD_WIDTH * 2
+        max_dim = max(CARD_WIDTH, PREVIEW_HEIGHT) * 3
         if w > max_dim or h > max_dim:
             s = min(max_dim / max(1, w), max_dim / max(1, h))
             scaled = pixbuf.scale_simple(
@@ -67,7 +67,7 @@ class WorkshopCard(Gtk.Box):
         self.item = item
         self._destroyed = False
 
-        self.set_size_request(CARD_WIDTH, -1)
+        self.set_size_request(CARD_WIDTH, PREVIEW_HEIGHT)
         self.set_hexpand(False)
         self.set_vexpand(False)
         self.add_css_class("wallpaper-card")
@@ -120,34 +120,23 @@ class WorkshopCard(Gtk.Box):
         self._installed_chip.append(inst_lbl)
         overlay.add_overlay(self._installed_chip)
 
-        self.append(overlay)
-
-        meta = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        meta.add_css_class("card-meta")
+        title_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        title_bar.add_css_class("card-title-scrim")
+        title_bar.set_halign(Gtk.Align.FILL)
+        title_bar.set_valign(Gtk.Align.END)
+        title_bar.set_hexpand(True)
 
         title_lbl = Gtk.Label(label=item.title)
         title_lbl.add_css_class("card-title")
         title_lbl.set_xalign(0)
+        title_lbl.set_hexpand(True)
         title_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-        title_lbl.set_max_width_chars(20)
         title_lbl.set_lines(1)
-        meta.append(title_lbl)
+        title_bar.append(title_lbl)
 
-        sub_parts: list[str] = []
-        if item.subscriptions > 0:
-            sub_parts.append(f"{format_count(item.subscriptions)} subs")
-        elif item.author:
-            sub_parts.append(item.author)
-        if item.file_size > 0:
-            sub_parts.append(format_file_size(item.file_size))
-        sub_lbl = Gtk.Label(label=" · ".join(sub_parts) or item.id)
-        sub_lbl.add_css_class("card-subtitle")
-        sub_lbl.set_xalign(0)
-        sub_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-        sub_lbl.set_max_width_chars(22)
-        meta.append(sub_lbl)
+        overlay.add_overlay(title_bar)
 
-        self.append(meta)
+        self.append(overlay)
 
         self.set_installed(is_installed)
         self.connect("destroy", self._on_destroy)

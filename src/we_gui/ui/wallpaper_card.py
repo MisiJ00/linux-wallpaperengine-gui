@@ -17,8 +17,9 @@ from gi.repository import Gdk, GdkPixbuf, GLib, GObject, Graphene, Gtk, Pango  #
 
 from ..models import Wallpaper  # noqa: E402
 
-CARD_WIDTH = 184
-PREVIEW_HEIGHT = 104
+CARD_WIDTH = 168
+PREVIEW_HEIGHT = 216
+_THUMB_MAX_DIM = max(CARD_WIDTH, PREVIEW_HEIGHT) * 3
 
 _SHUTDOWN_EVENT = threading.Event()
 _THUMBNAIL_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="we-thumb")
@@ -101,13 +102,13 @@ class WallpaperCard(Gtk.Box):
         self._gif_is_static = False
         self._gif_timer_id = 0
 
-        self.set_size_request(CARD_WIDTH, -1)
+        self.set_size_request(CARD_WIDTH, PREVIEW_HEIGHT)
         self.set_hexpand(False)
         self.set_vexpand(False)
         self.add_css_class("wallpaper-card")
         self.set_tooltip_text(self._build_tooltip())
 
-        # Preview overlay (16:9)
+        # Full-bleed portrait preview overlay
         overlay = Gtk.Overlay()
         overlay.set_size_request(CARD_WIDTH, PREVIEW_HEIGHT)
         overlay.add_css_class("preview-container")
@@ -159,39 +160,30 @@ class WallpaperCard(Gtk.Box):
 
         overlay.add_overlay(self._active_chip)
 
-        # Subtle favorite badge (bottom-right)
-        self._favorite_chip = Gtk.Image.new_from_icon_name("starred-symbolic")
-        self._favorite_chip.set_pixel_size(12)
-        self._favorite_chip.add_css_class("favorite-chip")
-        self._favorite_chip.set_halign(Gtk.Align.END)
-        self._favorite_chip.set_valign(Gtk.Align.END)
-        overlay.add_overlay(self._favorite_chip)
-
-        self.append(overlay)
-
-        # Metadata area
-        meta = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        meta.add_css_class("card-meta")
+        # Compact bottom title overlay with transparent gradient scrim
+        title_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        title_bar.add_css_class("card-title-scrim")
+        title_bar.set_halign(Gtk.Align.FILL)
+        title_bar.set_valign(Gtk.Align.END)
+        title_bar.set_hexpand(True)
 
         title_label = Gtk.Label(label=wallpaper.title)
         title_label.add_css_class("card-title")
         title_label.set_xalign(0)
+        title_label.set_hexpand(True)
         title_label.set_ellipsize(Pango.EllipsizeMode.END)
-        title_label.set_max_width_chars(20)
         title_label.set_lines(1)
-        meta.append(title_label)
+        title_bar.append(title_label)
 
-        subtitle_text = wallpaper.id
-        if wallpaper.tags:
-            subtitle_text = " · ".join(wallpaper.tags[:2])
-        subtitle_label = Gtk.Label(label=subtitle_text)
-        subtitle_label.add_css_class("card-subtitle")
-        subtitle_label.set_xalign(0)
-        subtitle_label.set_ellipsize(Pango.EllipsizeMode.END)
-        subtitle_label.set_max_width_chars(22)
-        meta.append(subtitle_label)
+        self._favorite_chip = Gtk.Image.new_from_icon_name("starred-symbolic")
+        self._favorite_chip.set_pixel_size(11)
+        self._favorite_chip.add_css_class("favorite-chip")
+        self._favorite_chip.set_valign(Gtk.Align.CENTER)
+        title_bar.append(self._favorite_chip)
 
-        self.append(meta)
+        overlay.add_overlay(title_bar)
+
+        self.append(overlay)
 
         self.set_active(is_active)
         self.set_favorite(is_favorite)
@@ -294,7 +286,7 @@ class WallpaperCard(Gtk.Box):
         if frame is not None:
             fw = frame.get_width()
             fh = frame.get_height()
-            max_dim = CARD_WIDTH * 2
+            max_dim = _THUMB_MAX_DIM
             if fw > max_dim or fh > max_dim:
                 s = min(max_dim / max(1, fw), max_dim / max(1, fh))
                 new_w = max(1, round(fw * s))
@@ -341,8 +333,8 @@ class WallpaperCard(Gtk.Box):
             try:
                 pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
                     str(preview),
-                    CARD_WIDTH * 2,
-                    PREVIEW_HEIGHT * 2,
+                    _THUMB_MAX_DIM,
+                    _THUMB_MAX_DIM,
                     True,
                 )
                 if pixbuf is not None and not self._destroyed and not _SHUTDOWN_EVENT.is_set():
