@@ -9,6 +9,7 @@ from typing import Literal
 WallpaperType = Literal["scene", "video", "web", "application", "unknown"]
 ScalingMode = Literal["default", "fill", "fit", "stretch"]
 ClampMode = Literal["clamp", "border", "repeat"]
+WaylandLayer = Literal["background", "bottom"]
 SortMode = Literal["title_asc", "title_desc", "newest", "favorites"]
 PlaylistOrder = Literal["sequential", "random"]
 PropertyType = Literal["bool", "slider", "combo", "color", "text"]
@@ -141,6 +142,7 @@ class AppConfig:
     pause_on_gamemode: bool = False
     pause_apps: list[str] = field(default_factory=list)
     last_selected_monitor: str = ""
+    wayland_layer: WaylandLayer = "background"
 
     def effective_settings(self, wallpaper_id: str | None = None) -> WallpaperSettings:
         if wallpaper_id and wallpaper_id in self.wallpaper_settings:

@@ -189,7 +189,10 @@ class CommandBuilderTests(unittest.TestCase):
         wp2 = Wallpaper(id="222", title="Two", wallpaper_type="video", path=Path("/ws/222"))
         controller = WallpaperEngineController()
 
-        with patch.object(WallpaperEngineController, "binary", Path("/usr/local/bin/linux-wallpaperengine")):
+        with (
+            patch.object(WallpaperEngineController, "binary", Path("/usr/local/bin/linux-wallpaperengine")),
+            patch("we_gui.engine._supports_layer_flag", return_value=False),
+        ):
             cmd = controller.build_multi_command(
                 {"DP-2": wp1, "DP-3": wp2},
                 WallpaperSettings(
@@ -231,7 +234,10 @@ class CommandBuilderTests(unittest.TestCase):
         wp = Wallpaper(id="111", title="One", wallpaper_type="scene", path=Path("/ws/111"))
         controller = WallpaperEngineController()
 
-        with patch.object(WallpaperEngineController, "binary", Path("/usr/local/bin/linux-wallpaperengine")):
+        with (
+            patch.object(WallpaperEngineController, "binary", Path("/usr/local/bin/linux-wallpaperengine")),
+            patch("we_gui.engine._supports_layer_flag", return_value=False),
+        ):
             cmd = controller.build_command(wp, "DP-2")
 
         self.assertEqual(
@@ -260,6 +266,20 @@ class CommandBuilderTests(unittest.TestCase):
             cmd[-4:],
             ["--set-property", "glow=1", "--set-property", "speed=1.5"],
         )
+
+    def test_build_command_includes_wayland_layer_when_supported(self) -> None:
+        wp = Wallpaper(id="111", title="One", wallpaper_type="scene", path=Path("/ws/111"))
+        controller = WallpaperEngineController()
+        with (
+            patch.object(WallpaperEngineController, "binary", Path("/usr/local/bin/linux-wallpaperengine")),
+            patch("we_gui.engine._supports_layer_flag", return_value=True),
+        ):
+            cmd_bg = controller.build_command(wp, "DP-2")
+            controller.wayland_layer = "bottom"
+            cmd_bottom = controller.build_command(wp, "DP-2")
+
+        self.assertEqual(cmd_bg[1:3], ["--layer", "background"])
+        self.assertEqual(cmd_bottom[1:3], ["--layer", "bottom"])
 
     def test_engine_proc_pattern_matches_engine_but_not_gui(self) -> None:
         pattern = re.compile(ENGINE_PROC_PATTERN)

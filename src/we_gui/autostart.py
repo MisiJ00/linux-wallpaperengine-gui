@@ -179,7 +179,9 @@ def restore_last_state(
     if not cfg.active_wallpapers and not (cfg.span_mode and cfg.span_wallpaper_id):
         return 0
 
-    controller = WallpaperEngineController(cfg.binary_path)
+    controller = WallpaperEngineController(
+        cfg.binary_path, wayland_layer=cfg.wayland_layer
+    )
     if controller.binary is None:
         return 0
 

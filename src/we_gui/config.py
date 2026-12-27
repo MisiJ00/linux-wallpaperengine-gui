@@ -149,6 +149,9 @@ def load_config() -> AppConfig:
         sort_mode = str(raw.get("sort_mode", "title_asc"))
         if sort_mode not in ("title_asc", "title_desc", "newest", "favorites"):
             sort_mode = "title_asc"
+        wayland_layer = str(raw.get("wayland_layer", "background"))
+        if wayland_layer not in ("background", "bottom"):
+            wayland_layer = "background"
         favorites_raw = raw.get("favorites", [])
         favorites = [str(f) for f in favorites_raw if f] if isinstance(favorites_raw, list) else []
         custom_dirs_raw = raw.get("custom_workshop_dirs", [])
@@ -175,6 +178,7 @@ def load_config() -> AppConfig:
             pause_on_gamemode=bool(raw.get("pause_on_gamemode", False)),
             pause_apps=_parse_pause_apps(raw.get("pause_apps", [])),
             last_selected_monitor=str(raw.get("last_selected_monitor", "") or ""),
+            wayland_layer=wayland_layer,  # type: ignore[arg-type]
         )
     except Exception:
         return AppConfig()

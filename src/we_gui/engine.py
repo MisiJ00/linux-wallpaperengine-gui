@@ -486,11 +486,47 @@ def _read_pid_cmdline(pid: int) -> list[str] | None:
     return parts or None
 
 
+_LAYER_SUPPORT_CACHE: dict[tuple[str, int], bool] = {}
+
+
+def _supports_layer_flag(binary: Path) -> bool:
+    """Return True if the linux-wallpaperengine binary supports the --layer flag."""
+    try:
+        st = binary.stat()
+    except OSError:
+        return False
+    cache_key = (str(binary), int(st.st_mtime_ns))
+    cached = _LAYER_SUPPORT_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    try:
+        res = subprocess.run(
+            [str(binary), "--help"],
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+            check=False,
+        )
+        supported = "--layer" in (res.stdout or "") or "--layer" in (res.stderr or "")
+    except Exception:
+        supported = False
+    _LAYER_SUPPORT_CACHE[cache_key] = supported
+    return supported
+
+
 class WallpaperEngineController:
     """Manages launching, seamlessly switching, and controlling linux-wallpaperengine."""
 
-    def __init__(self, configured_binary: str = "") -> None:
+    def __init__(
+        self,
+        configured_binary: str = "",
+        *,
+        wayland_layer: str = "background",
+    ) -> None:
         self._configured_binary = configured_binary
+        self._wayland_layer: str = (
+            wayland_layer if wayland_layer in ("background", "bottom") else "background"
+        )
         self._launch_volume: int = 0
         self._launched_silent: bool = True
         self._audio_monitor: str = ""
@@ -498,6 +534,15 @@ class WallpaperEngineController:
         self._desired_audio: dict[int, tuple[bool, int]] = {}
         self._audio_lock = threading.Lock()
         self._paused: bool = False
+
+    @property
+    def wayland_layer(self) -> str:
+        return self._wayland_layer
+
+    @wayland_layer.setter
+    def wayland_layer(self, value: str) -> None:
+        if value in ("background", "bottom"):
+            self._wayland_layer = value
 
     @property
     def binary(self) -> Path | None:
@@ -869,6 +914,9 @@ class WallpaperEngineController:
 
         cfg = settings or WallpaperSettings()
         cmd = [str(binary)]
+
+        if _supports_layer_flag(binary):
+            cmd.extend(["--layer", self._wayland_layer])
 
         if cfg.silent:
             cmd.append("--silent")

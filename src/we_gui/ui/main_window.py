@@ -31,6 +31,7 @@ from ..models import (  # noqa: E402
     Wallpaper,
     WallpaperProperty,
     WallpaperSettings,
+    WaylandLayer,
 )
 from ..importer import (  # noqa: E402
     SUPPORTED_MEDIA_EXTENSIONS,
@@ -80,7 +81,9 @@ class MainWindow(Adw.ApplicationWindow):
         self.set_size_request(720, 480)
 
         self._config: AppConfig = load_config()
-        self._engine = WallpaperEngineController(self._config.binary_path)
+        self._engine = WallpaperEngineController(
+            self._config.binary_path, wayland_layer=self._config.wayland_layer
+        )
         self._monitors: list[Monitor] = detect_monitors()
         self._selected_monitor: str = self._default_monitor_name()
         self._wallpapers: list[Wallpaper] = []
@@ -141,6 +144,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._fps_buttons: dict[int, Gtk.ToggleButton] = {}
         self._scaling_buttons: dict[ScalingMode, Gtk.ToggleButton] = {}
         self._clamp_buttons: dict[ClampMode, Gtk.ToggleButton] = {}
+        self._layer_buttons: dict[WaylandLayer, Gtk.ToggleButton] = {}
         self._inspector_wp_id: str | None = None
         self._rendered_props_wp_id: str | None = None
         self._props_cache: dict[str, list[WallpaperProperty]] = {}
@@ -813,6 +817,33 @@ class MainWindow(Adw.ApplicationWindow):
             clamp_row.append(btn)
         clamp_block.append(clamp_row)
         adv_box.append(clamp_block)
+
+        layer_block = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        layer_lbl = Gtk.Label(label="Wayland layer")
+        layer_lbl.add_css_class("settings-label")
+        layer_lbl.set_xalign(0)
+        layer_block.append(layer_lbl)
+
+        layer_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        layer_row.add_css_class("segmented-control")
+        first_layer: Gtk.ToggleButton | None = None
+        for layer_val, label, tip in (
+            ("background", "Background", "Behind desktop icons (recommended on Wayland)"),
+            ("bottom", "Bottom", "Engine default bottom layer"),
+        ):
+            btn = Gtk.ToggleButton(label=label)
+            btn.add_css_class("segmented-btn")
+            btn.set_hexpand(True)
+            btn.set_tooltip_text(tip)
+            if first_layer is None:
+                first_layer = btn
+            else:
+                btn.set_group(first_layer)
+            btn.connect("toggled", self._on_wayland_layer_toggled, layer_val)
+            self._layer_buttons[layer_val] = btn  # type: ignore[index]
+            layer_row.append(btn)
+        layer_block.append(layer_row)
+        adv_box.append(layer_block)
 
         def _add_flag_switch(label_text: str, attr_name: str) -> Gtk.Switch:
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -1872,6 +1903,10 @@ class MainWindow(Adw.ApplicationWindow):
             if clamp_btn is not None:
                 clamp_btn.set_active(True)
 
+            layer_btn = self._layer_buttons.get(self._config.wayland_layer)
+            if layer_btn is not None:
+                layer_btn.set_active(True)
+
             self._disable_mouse_switch.set_active(cfg.disable_mouse)
             self._disable_parallax_switch.set_active(cfg.disable_parallax)
             self._disable_particles_switch.set_active(cfg.disable_particles)
@@ -2339,6 +2374,18 @@ class MainWindow(Adw.ApplicationWindow):
         self._update_display_overview()
         self._update_tray_state()
         self._reapply_running_with_current_settings()
+
+    def _on_wayland_layer_toggled(
+        self, button: Gtk.ToggleButton, layer: WaylandLayer
+    ) -> None:
+        if self._syncing_settings_ui or not button.get_active():
+            return
+        if self._config.wayland_layer == layer:
+            return
+        self._config.wayland_layer = layer
+        self._engine.wayland_layer = layer
+        save_config(self._config)
+        self._reapply_running_with_current_settings(only_selected=False)
 
     def _on_engine_flag_toggled(
         self, switch: Gtk.Switch, _pspec: object, attr_name: str
@@ -2819,7 +2866,9 @@ class MainWindow(Adw.ApplicationWindow):
 
     def _on_setup_saved(self) -> None:
         save_config(self._config)
-        self._engine = WallpaperEngineController(self._config.binary_path)
+        self._engine = WallpaperEngineController(
+            self._config.binary_path, wayland_layer=self._config.wayland_layer
+        )
         self._refresh_wallpapers(show_toast=True)
 
     def _on_overview_select_monitor(self, monitor_name: str) -> None:

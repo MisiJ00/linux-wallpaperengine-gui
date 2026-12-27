@@ -351,7 +351,7 @@ def _resolve_target_monitor(explicit: str, active: dict[str, str], monitors: lis
 
 def _run_headless(action: str, value: str, monitor: str, as_json: bool) -> tuple[int, str]:
     cfg = load_config()
-    ctrl = WallpaperEngineController(cfg.binary_path)
+    ctrl = WallpaperEngineController(cfg.binary_path, wayland_layer=cfg.wayland_layer)
     running = ctrl.is_running()
 
     if action == "status":
