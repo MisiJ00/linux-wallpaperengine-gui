@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 from pathlib import Path
 
 from .models import PropertyType, Wallpaper, WallpaperProperty, WallpaperType
@@ -152,6 +153,52 @@ def scan_wallpapers(custom_dirs: list[str] | None = None) -> list[Wallpaper]:
                 wallpapers_by_id[wp.id] = wp
 
     return sorted(wallpapers_by_id.values(), key=lambda w: w.title.lower())
+
+
+def can_delete_wallpaper(
+    wallpaper: Wallpaper,
+    *,
+    custom_dirs: list[str] | None = None,
+    allowed_roots: list[Path] | None = None,
+) -> bool:
+    """Return True if wallpaper is a real project folder directly inside a managed root."""
+    target = wallpaper.path
+    try:
+        if target.is_symlink() or not target.is_dir():
+            return False
+        if not (target / "project.json").is_file():
+            return False
+        resolved = target.resolve()
+        raw_roots = (
+            allowed_roots if allowed_roots is not None else get_workshop_dirs(custom_dirs)
+        )
+        roots: set[Path] = set()
+        for root in raw_roots:
+            try:
+                roots.add(root.resolve())
+            except OSError:
+                continue
+        return resolved.parent in roots and resolved != resolved.parent
+    except OSError:
+        return False
+
+
+def delete_wallpaper(
+    wallpaper: Wallpaper,
+    *,
+    custom_dirs: list[str] | None = None,
+    allowed_roots: list[Path] | None = None,
+) -> bool:
+    """Safely delete a managed wallpaper folder (Steam Workshop, local, or custom dir)."""
+    if not can_delete_wallpaper(
+        wallpaper, custom_dirs=custom_dirs, allowed_roots=allowed_roots
+    ):
+        return False
+    try:
+        shutil.rmtree(wallpaper.path.resolve())
+    except OSError:
+        return False
+    return True
 
 
 def _resolve_localized_text(

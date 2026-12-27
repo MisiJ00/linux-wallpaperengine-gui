@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 import threading
 
@@ -86,9 +87,11 @@ class WallpaperCard(Gtk.Box):
         wallpaper: Wallpaper,
         is_active: bool = False,
         is_favorite: bool = False,
+        on_context_menu: Callable[[Wallpaper, WallpaperCard, float, float], None] | None = None,
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.wallpaper = wallpaper
+        self._on_context_menu = on_context_menu
         self._destroyed = False
         self._hovered = False
         self._static_texture: Gdk.Texture | None = None
@@ -200,7 +203,20 @@ class WallpaperCard(Gtk.Box):
             motion.connect("leave", self._on_pointer_leave)
             self.add_controller(motion)
 
+        if self._on_context_menu is not None:
+            right_click = Gtk.GestureClick.new()
+            right_click.set_button(3)
+            right_click.connect("pressed", self._on_right_click)
+            self.add_controller(right_click)
+
         self._load_thumbnail_async()
+
+    def _on_right_click(
+        self, gesture: Gtk.GestureClick, _n_press: int, x: float, y: float
+    ) -> None:
+        if self._on_context_menu is not None and not self._destroyed:
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            self._on_context_menu(self.wallpaper, self, x, y)
 
     def _build_tooltip(self) -> str:
         lines = [self.wallpaper.title, f"{self.wallpaper.display_type} · {self.wallpaper.id}"]

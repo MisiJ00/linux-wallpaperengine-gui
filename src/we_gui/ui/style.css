@@ -374,3 +374,20 @@
     font-weight: 400;
     opacity: 0.78;
 }
+
+/* Card right-click context menu */
+.card-context-menu {
+    padding: 4px;
+    min-width: 176px;
+}
+
+.card-context-item {
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 400;
+}
+
+.card-context-destructive {
+    color: @error_color;
+}

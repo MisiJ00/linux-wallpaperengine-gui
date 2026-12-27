@@ -34,14 +34,19 @@ from ..models import (  # noqa: E402
 )
 from ..importer import (  # noqa: E402
     SUPPORTED_MEDIA_EXTENSIONS,
-    delete_local_wallpaper,
     import_local_media,
     is_local_wallpaper,
 )
 from ..playlists import get_playlist, pick_next_wallpaper, toggle_wallpaper_in_playlist  # noqa: E402
 from ..profiles import get_profile, resolve_profile_assignments  # noqa: E402
 from ..remote import RemoteControlService  # noqa: E402
-from ..scanner import get_workshop_dirs, load_wallpaper_properties, scan_wallpapers  # noqa: E402
+from ..scanner import (  # noqa: E402
+    can_delete_wallpaper,
+    delete_wallpaper,
+    get_workshop_dirs,
+    load_wallpaper_properties,
+    scan_wallpapers,
+)
 from ..span import prepare_span_wallpapers  # noqa: E402
 from ..tray import StatusNotifierTray  # noqa: E402
 from ..watcher import WorkshopWatcher, open_steam_workshop  # noqa: E402
@@ -514,6 +519,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._workshop_view = WorkshopView(
             on_apply_installed=self._on_workshop_apply_installed,
             on_toast=self._show_toast,
+            on_delete_installed=self._on_workshop_delete_installed,
             target_monitor=self._selected_monitor,
         )
 
@@ -654,13 +660,13 @@ class MainWindow(Adw.ApplicationWindow):
         self._inspector_playlist_btn.set_visible(False)
         self._inspector_utility_bar.append(self._inspector_playlist_btn)
 
-        self._delete_local_btn = Gtk.Button(icon_name="user-trash-symbolic")
-        self._delete_local_btn.add_css_class("flat")
-        self._delete_local_btn.set_hexpand(True)
-        self._delete_local_btn.set_tooltip_text("Delete imported local wallpaper")
-        self._delete_local_btn.connect("clicked", self._on_delete_local_clicked)
-        self._delete_local_btn.set_visible(False)
-        self._inspector_utility_bar.append(self._delete_local_btn)
+        self._delete_wp_btn = Gtk.Button(icon_name="user-trash-symbolic")
+        self._delete_wp_btn.add_css_class("flat")
+        self._delete_wp_btn.set_hexpand(True)
+        self._delete_wp_btn.set_tooltip_text("Delete wallpaper")
+        self._delete_wp_btn.connect("clicked", self._on_delete_wallpaper_clicked)
+        self._delete_wp_btn.set_visible(False)
+        self._inspector_utility_bar.append(self._delete_wp_btn)
 
         identity_box.append(self._inspector_utility_bar)
         root.append(identity_box)
@@ -1212,44 +1218,86 @@ class MainWindow(Adw.ApplicationWindow):
             self._refresh_wallpapers(show_toast=False)
         return False
 
-    def _on_delete_local_clicked(self, *_args: object) -> None:
+    def _on_delete_wallpaper_clicked(self, *_args: object) -> None:
         active_id = self._active_wallpaper_for(self._selected_monitor)
         wp = self._wallpapers_by_id.get(active_id) if active_id else None
-        if wp is None or not is_local_wallpaper(wp):
+        if wp is not None:
+            self._confirm_delete_wallpaper(wp)
+
+    def _on_workshop_delete_installed(self, wallpaper_id: str) -> None:
+        wp = self._wallpapers_by_id.get(wallpaper_id)
+        if wp is None:
+            self._show_toast("Wallpaper not found in library")
             return
-        dlg = Adw.AlertDialog.new(
-            f"Delete '{wp.title}'?",
-            "This permanently removes the imported local wallpaper files.",
-        )
+        self._confirm_delete_wallpaper(wp)
+
+    def _confirm_delete_wallpaper(self, wp: Wallpaper) -> None:
+        if not can_delete_wallpaper(wp, custom_dirs=self._config.custom_workshop_dirs):
+            self._show_toast("This wallpaper cannot be deleted from the app")
+            return
+        is_local = is_local_wallpaper(wp)
+        is_workshop = not is_local and wp.id.isdigit()
+        if is_local:
+            body = "This permanently removes the imported local wallpaper files from disk."
+        elif is_workshop:
+            body = (
+                "This removes the wallpaper files from disk. If you are still subscribed "
+                "in Steam Workshop, Steam may download it again."
+            )
+        else:
+            body = "This permanently removes the wallpaper folder from disk."
+
+        dlg = Adw.AlertDialog.new(f"Delete '{wp.title}'?", body)
         dlg.add_response("cancel", "Cancel")
-        dlg.add_response("delete", "Delete")
+        if is_workshop:
+            dlg.add_response("steam", "Open in Steam")
+        dlg.add_response("delete", "Delete files" if is_workshop else "Delete")
         dlg.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
         dlg.set_default_response("cancel")
         dlg.set_close_response("cancel")
-        dlg.connect("response", self._on_delete_local_response, wp)
+        dlg.connect("response", self._on_delete_wallpaper_response, wp)
         dlg.present(self)
 
-    def _on_delete_local_response(
+    def _on_delete_wallpaper_response(
         self, _dlg: Adw.AlertDialog, response: str, wp: Wallpaper
     ) -> None:
+        if response == "steam":
+            if not open_steam_workshop(wp.id):
+                self._show_toast("Could not open Steam Workshop")
+            return
         if response != "delete":
             return
-        affected = [m for m, wid in self._config.active_wallpapers.items() if wid == wp.id]
-        for mon in affected:
-            self._engine.stop_monitor(mon)
-            self._config.active_wallpapers.pop(mon, None)
-            if self._config.audio_monitor == mon:
-                self._config.audio_monitor = ""
-        if self._config.span_wallpaper_id == wp.id:
+
+        was_span = self._config.span_mode and self._config.span_wallpaper_id == wp.id
+        if was_span:
+            self._engine.stop()
+            self._config.active_wallpapers.clear()
+            self._config.audio_monitor = ""
             self._config.span_mode = False
             self._config.span_wallpaper_id = ""
+        else:
+            affected = [m for m, wid in self._config.active_wallpapers.items() if wid == wp.id]
+            for mon in affected:
+                self._engine.stop_monitor(mon)
+                self._config.active_wallpapers.pop(mon, None)
+                if self._config.audio_monitor == mon:
+                    self._config.audio_monitor = ""
+            if self._config.span_wallpaper_id == wp.id:
+                self._config.span_mode = False
+                self._config.span_wallpaper_id = ""
         if not self._config.active_wallpapers:
             self._engine_running = False
             self._pause_arbiter.clear_all()
-        if delete_local_wallpaper(wp):
+
+        if delete_wallpaper(wp, custom_dirs=self._config.custom_workshop_dirs):
             if wp.id in self._config.favorites:
                 self._config.favorites.remove(wp.id)
             self._config.wallpaper_settings.pop(wp.id, None)
+            self._props_cache.pop(wp.id, None)
+            if self._inspector_wp_id == wp.id:
+                self._inspector_wp_id = None
+            if self._rendered_props_wp_id == wp.id:
+                self._rendered_props_wp_id = None
             for pl in self._config.playlists:
                 if wp.id in pl.wallpaper_ids:
                     pl.wallpaper_ids = [w for w in pl.wallpaper_ids if w != wp.id]
@@ -1257,7 +1305,7 @@ class MainWindow(Adw.ApplicationWindow):
             self._show_toast(f"Deleted {wp.title}")
             self._refresh_wallpapers(show_toast=False)
         else:
-            self._show_toast("Could not delete local wallpaper")
+            self._show_toast("Could not delete wallpaper")
 
     def _on_browse_steam_workshop(self, *_args: object) -> None:
         self._ws_view_btn.set_active(True)
@@ -1420,13 +1468,151 @@ class MainWindow(Adw.ApplicationWindow):
         fav_set = set(self._config.favorites)
         for wp in self._wallpapers:
             card = WallpaperCard(
-                wp, is_active=(wp.id == active_id), is_favorite=(wp.id in fav_set)
+                wp,
+                is_active=(wp.id == active_id),
+                is_favorite=(wp.id in fav_set),
+                on_context_menu=self._on_card_context_menu,
             )
             self._cards_by_id[wp.id] = card
             self._flowbox.append(card)
 
         self._flowbox.invalidate_sort()
         self._apply_filters()
+
+    def _on_card_context_menu(
+        self, wp: Wallpaper, card: WallpaperCard, x: float, y: float
+    ) -> None:
+        popover = Gtk.Popover()
+        popover.set_has_arrow(False)
+        popover.set_parent(card)
+        rect = Gdk.Rectangle()
+        rect.x = int(x)
+        rect.y = int(y)
+        rect.width = 1
+        rect.height = 1
+        popover.set_pointing_to(rect)
+        popover.connect("closed", lambda p: p.unparent())
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        box.add_css_class("card-context-menu")
+
+        def add_item(
+            label: str,
+            icon_name: str,
+            callback: object,
+            *,
+            destructive: bool = False,
+        ) -> None:
+            btn = Gtk.Button()
+            btn.add_css_class("flat")
+            btn.add_css_class("card-context-item")
+            if destructive:
+                btn.add_css_class("card-context-destructive")
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            img = Gtk.Image.new_from_icon_name(icon_name)
+            img.set_pixel_size(14)
+            lbl = Gtk.Label(label=label)
+            lbl.set_xalign(0)
+            lbl.set_hexpand(True)
+            row.append(img)
+            row.append(lbl)
+            btn.set_child(row)
+
+            def _on_clicked(_b: Gtk.Button) -> None:
+                popover.popdown()
+                callback()  # type: ignore[operator]
+
+            btn.connect("clicked", _on_clicked)
+            box.append(btn)
+
+        add_item(
+            f"Apply to {self._selected_monitor}",
+            "media-playback-start-symbolic",
+            lambda: self._apply_wallpaper_to_monitor(wp, self._selected_monitor),
+        )
+        is_fav = wp.id in self._config.favorites
+        add_item(
+            "Remove from favorites" if is_fav else "Add to favorites",
+            "non-starred-symbolic" if is_fav else "starred-symbolic",
+            lambda: self._set_wallpaper_favorite(wp.id, not is_fav),
+        )
+        add_item(
+            "Open folder",
+            "folder-open-symbolic",
+            lambda: self._open_wallpaper_path(wp),
+        )
+        if wp.id.isdigit():
+            add_item(
+                "Open in Steam Workshop",
+                "web-browser-symbolic",
+                lambda: self._open_workshop_id(wp.id),
+            )
+        if can_delete_wallpaper(wp, custom_dirs=self._config.custom_workshop_dirs):
+            sep = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+            sep.set_margin_top(2)
+            sep.set_margin_bottom(2)
+            box.append(sep)
+            add_item(
+                "Delete wallpaper…",
+                "user-trash-symbolic",
+                lambda: self._confirm_delete_wallpaper(wp),
+                destructive=True,
+            )
+
+        popover.set_child(box)
+        popover.popup()
+
+    def _apply_wallpaper_to_monitor(self, wp: Wallpaper, monitor: str) -> None:
+        assignments = self._running_assignments()
+        assignments[monitor] = wp
+        settings = self._config.effective_settings(wp.id)
+
+        self._engine_running = True
+        self._config.span_mode = False
+        self._config.span_wallpaper_id = ""
+        self._config.active_wallpapers = {m: w.id for m, w in assignments.items()}
+        if not self._config.audio_monitor and not settings.silent:
+            self._config.audio_monitor = monitor
+        save_config(self._config)
+        self._sync_active_indicators()
+        self._split_view.set_show_sidebar(True)
+
+        self._apply_async(
+            assignments,
+            settings,
+            toast_on_success=f"Applied {wp.title} to {monitor}",
+            only_monitor=monitor,
+        )
+
+    def _set_wallpaper_favorite(self, wp_id: str, is_fav: bool) -> None:
+        if is_fav and wp_id not in self._config.favorites:
+            self._config.favorites.append(wp_id)
+        elif not is_fav and wp_id in self._config.favorites:
+            self._config.favorites.remove(wp_id)
+        card = self._cards_by_id.get(wp_id)
+        if card is not None:
+            card.set_favorite(is_fav)
+        if wp_id == self._active_wallpaper_for(self._selected_monitor):
+            self._syncing_settings_ui = True
+            self._inspector_fav_btn.set_active(is_fav)
+            self._inspector_fav_btn.set_icon_name(
+                "starred-symbolic" if is_fav else "non-starred-symbolic"
+            )
+            self._syncing_settings_ui = False
+        save_config(self._config)
+        self._update_filter_counts()
+        self._flowbox.invalidate_sort()
+        self._apply_filters()
+
+    def _open_wallpaper_path(self, wp: Wallpaper) -> None:
+        try:
+            Gio.AppInfo.launch_default_for_uri(wp.path.as_uri(), None)
+        except Exception as exc:
+            self._show_toast(f"Could not open folder: {exc}")
+
+    def _open_workshop_id(self, wid: str) -> None:
+        if not open_steam_workshop(wid):
+            self._show_toast("Could not open Steam Workshop")
 
     def _sort_flowbox_children(
         self, child_a: Gtk.FlowBoxChild, child_b: Gtk.FlowBoxChild
@@ -1639,7 +1825,11 @@ class MainWindow(Adw.ApplicationWindow):
                 self._inspector_utility_bar.set_visible(True)
                 self._open_workshop_btn.set_visible(active_wp.id.isdigit())
                 self._inspector_playlist_btn.set_visible(bool(self._config.playlists))
-                self._delete_local_btn.set_visible(is_local_wallpaper(active_wp))
+                self._delete_wp_btn.set_visible(
+                    can_delete_wallpaper(
+                        active_wp, custom_dirs=self._config.custom_workshop_dirs
+                    )
+                )
             else:
                 self._inspector_title.set_label("Default settings")
                 self._inspector_meta.set_label(f"Display {self._selected_monitor}")

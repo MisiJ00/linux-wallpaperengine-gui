@@ -205,11 +205,13 @@ class WorkshopView(Gtk.Box):
         *,
         on_apply_installed: Callable[[str], None],
         on_toast: Callable[[str], None],
+        on_delete_installed: Callable[[str], None] | None = None,
         target_monitor: str = "DP-1",
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self._on_apply_installed = on_apply_installed
         self._on_toast = on_toast
+        self._on_delete_installed = on_delete_installed
         self._target_monitor = target_monitor
         self._installed_ids: set[str] = set()
 
@@ -437,6 +439,13 @@ class WorkshopView(Gtk.Box):
         self._insp_primary_btn.connect("clicked", self._on_primary_action)
         root.append(self._insp_primary_btn)
 
+        self._insp_delete_btn = Gtk.Button(label="Delete wallpaper")
+        self._insp_delete_btn.add_css_class("destructive-action")
+        self._insp_delete_btn.add_css_class("action-btn")
+        self._insp_delete_btn.connect("clicked", self._on_delete_action)
+        self._insp_delete_btn.set_visible(False)
+        root.append(self._insp_delete_btn)
+
         self._insp_hint = Gtk.Label(
             label="Subscribing in Steam downloads it into your Library"
         )
@@ -656,10 +665,20 @@ class WorkshopView(Gtk.Box):
         installed = item.id in self._installed_ids
         self._insp_installed_chip.set_visible(installed)
         self._insp_hint.set_visible(not installed)
+        self._insp_delete_btn.set_visible(
+            installed and self._on_delete_installed is not None
+        )
         if installed:
             self._insp_primary_btn.set_label(f"Apply to {self._target_monitor}")
         else:
             self._insp_primary_btn.set_label("Subscribe in Steam")
+
+    def _on_delete_action(self, *_args: object) -> None:
+        item = self._selected_item
+        if item is None or self._on_delete_installed is None:
+            return
+        if item.id in self._installed_ids:
+            self._on_delete_installed(item.id)
 
     def _on_primary_action(self, *_args: object) -> None:
         item = self._selected_item
