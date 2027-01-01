@@ -21,7 +21,7 @@ from .. import APP_NAME  # noqa: E402
 from ..autostart import is_autostart_enabled, set_autostart  # noqa: E402
 from ..auto_pause import AutoPauseMonitor, PauseArbiter, parse_pause_apps_text  # noqa: E402
 from ..config import load_config, save_config  # noqa: E402
-from ..engine import WallpaperEngineController, detect_monitors  # noqa: E402
+from ..engine import WallpaperEngineController, create_engine_controller, detect_monitors  # noqa: E402
 from ..models import (  # noqa: E402
     AppConfig,
     ClampMode,
@@ -81,8 +81,10 @@ class MainWindow(Adw.ApplicationWindow):
         self.set_size_request(720, 480)
 
         self._config: AppConfig = load_config()
-        self._engine = WallpaperEngineController(
-            self._config.binary_path, wayland_layer=self._config.wayland_layer
+        self._engine = create_engine_controller(
+            self._config.binary_path,
+            backend=self._config.backend,
+            wayland_layer=self._config.wayland_layer,
         )
         self._monitors: list[Monitor] = detect_monitors()
         self._selected_monitor: str = self._default_monitor_name()
@@ -306,9 +308,7 @@ class MainWindow(Adw.ApplicationWindow):
         toolbar_view.add_top_bar(header)
 
         # Missing engine banner with built-in setup assistant trigger
-        self._engine_banner = Adw.Banner(
-            title="linux-wallpaperengine not found in PATH — install it to apply wallpapers"
-        )
+        self._engine_banner = Adw.Banner(title=self._missing_backend_banner_title())
         self._engine_banner.set_button_label("Setup assistant")
         self._engine_banner.connect("button-clicked", self._on_open_setup_assistant)
         self._engine_banner.set_revealed(self._engine.binary is None)
@@ -2864,11 +2864,20 @@ class MainWindow(Adw.ApplicationWindow):
         dialog = SetupAssistantDialog(self, self._config, self._on_setup_saved)
         dialog.present()
 
+    def _missing_backend_banner_title(self) -> str:
+        if getattr(self._engine, "backend_name", "cli") == "kde-plugin":
+            return "KDE Plasma Wallpaper Engine plugin not found — open Setup assistant to install or switch backend"
+        return "linux-wallpaperengine not found in PATH — install it to apply wallpapers"
+
     def _on_setup_saved(self) -> None:
         save_config(self._config)
-        self._engine = WallpaperEngineController(
-            self._config.binary_path, wayland_layer=self._config.wayland_layer
+        self._engine = create_engine_controller(
+            self._config.binary_path,
+            backend=self._config.backend,
+            wayland_layer=self._config.wayland_layer,
         )
+        self._engine_banner.set_title(self._missing_backend_banner_title())
+        self._engine_banner.set_revealed(self._engine.binary is None)
         self._refresh_wallpapers(show_toast=True)
 
     def _on_overview_select_monitor(self, monitor_name: str) -> None:

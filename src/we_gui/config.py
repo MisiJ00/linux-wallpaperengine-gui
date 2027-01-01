@@ -152,6 +152,9 @@ def load_config() -> AppConfig:
         wayland_layer = str(raw.get("wayland_layer", "background"))
         if wayland_layer not in ("background", "bottom"):
             wayland_layer = "background"
+        backend = str(raw.get("backend", "auto"))
+        if backend not in ("auto", "cli", "kde-plugin"):
+            backend = "auto"
         favorites_raw = raw.get("favorites", [])
         favorites = [str(f) for f in favorites_raw if f] if isinstance(favorites_raw, list) else []
         custom_dirs_raw = raw.get("custom_workshop_dirs", [])
@@ -179,6 +182,7 @@ def load_config() -> AppConfig:
             pause_apps=_parse_pause_apps(raw.get("pause_apps", [])),
             last_selected_monitor=str(raw.get("last_selected_monitor", "") or ""),
             wayland_layer=wayland_layer,  # type: ignore[arg-type]
+            backend=backend,  # type: ignore[arg-type]
         )
     except Exception:
         return AppConfig()

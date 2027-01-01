@@ -10,6 +10,7 @@ WallpaperType = Literal["scene", "video", "web", "application", "unknown"]
 ScalingMode = Literal["default", "fill", "fit", "stretch"]
 ClampMode = Literal["clamp", "border", "repeat"]
 WaylandLayer = Literal["background", "bottom"]
+EngineBackend = Literal["auto", "cli", "kde-plugin"]
 SortMode = Literal["title_asc", "title_desc", "newest", "favorites"]
 PlaylistOrder = Literal["sequential", "random"]
 PropertyType = Literal["bool", "slider", "combo", "color", "text"]
@@ -143,6 +144,7 @@ class AppConfig:
     pause_apps: list[str] = field(default_factory=list)
     last_selected_monitor: str = ""
     wayland_layer: WaylandLayer = "background"
+    backend: EngineBackend = "auto"
 
     def effective_settings(self, wallpaper_id: str | None = None) -> WallpaperSettings:
         if wallpaper_id and wallpaper_id in self.wallpaper_settings:

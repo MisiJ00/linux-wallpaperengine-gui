@@ -9,7 +9,13 @@ from pathlib import Path
 
 from . import APP_ID
 from .config import load_config
-from .engine import WallpaperEngineController
+from .engine import (
+    WallpaperEngineController,
+    create_engine_controller,
+    resolve_backend,
+)
+
+_REAL_CLI_CONTROLLER = WallpaperEngineController
 from .models import AppConfig, Wallpaper, WallpaperSettings
 from .scanner import scan_wallpapers
 
@@ -179,9 +185,19 @@ def restore_last_state(
     if not cfg.active_wallpapers and not (cfg.span_mode and cfg.span_wallpaper_id):
         return 0
 
-    controller = WallpaperEngineController(
-        cfg.binary_path, wayland_layer=cfg.wayland_layer
-    )
+    if (
+        WallpaperEngineController is _REAL_CLI_CONTROLLER
+        and resolve_backend(getattr(cfg, "backend", "auto"), cfg.binary_path) == "kde-plugin"
+    ):
+        controller = create_engine_controller(
+            cfg.binary_path,
+            backend=getattr(cfg, "backend", "auto"),
+            wayland_layer=cfg.wayland_layer,
+        )
+    else:
+        controller = WallpaperEngineController(
+            cfg.binary_path, wayland_layer=cfg.wayland_layer
+        )
     if controller.binary is None:
         return 0
 

@@ -9,7 +9,14 @@ import random
 
 from . import APP_ID
 from .config import load_config, save_config
-from .engine import WallpaperEngineController, detect_monitors
+from .engine import (
+    WallpaperEngineController,
+    create_engine_controller,
+    detect_monitors,
+    resolve_backend,
+)
+
+_REAL_CLI_CONTROLLER = WallpaperEngineController
 from .importer import import_local_media
 from .playlists import get_playlist, pick_next_wallpaper
 from .profiles import get_profile, resolve_profile_assignments
@@ -351,7 +358,17 @@ def _resolve_target_monitor(explicit: str, active: dict[str, str], monitors: lis
 
 def _run_headless(action: str, value: str, monitor: str, as_json: bool) -> tuple[int, str]:
     cfg = load_config()
-    ctrl = WallpaperEngineController(cfg.binary_path, wayland_layer=cfg.wayland_layer)
+    if (
+        WallpaperEngineController is _REAL_CLI_CONTROLLER
+        and resolve_backend(getattr(cfg, "backend", "auto"), cfg.binary_path) == "kde-plugin"
+    ):
+        ctrl = create_engine_controller(
+            cfg.binary_path,
+            backend=getattr(cfg, "backend", "auto"),
+            wayland_layer=cfg.wayland_layer,
+        )
+    else:
+        ctrl = WallpaperEngineController(cfg.binary_path, wayland_layer=cfg.wayland_layer)
     running = ctrl.is_running()
 
     if action == "status":

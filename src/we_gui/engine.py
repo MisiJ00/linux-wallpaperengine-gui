@@ -35,6 +35,9 @@ _SINK_INPUT_NODE_RE = re.compile(r'node\.name\s*=\s*"([^"]+)"')
 _POSITION_RE = re.compile(r"^\s*Position:\s*(-?\d+)\s*,\s*(-?\d+)", re.IGNORECASE)
 _MODE_RES_RE = re.compile(r"^\s*(\d+)x(\d+)\b.*\(.*current.*\)", re.IGNORECASE)
 _XRANDR_GEOM_RE = re.compile(r"\b(\d+)x(\d+)\+(-?\d+)\+(-?\d+)\b")
+_KSCREEN_OUTPUT_RE = re.compile(r"^Output:\s+\d+\s+(\S+)")
+_KSCREEN_GEOM_RE = re.compile(r"^\s*Geometry:\s*(-?\d+)\s*,\s*(-?\d+)\s+(\d+)x(\d+)", re.IGNORECASE)
+_KSCREEN_PRIORITY_RE = re.compile(r"^\s*priority\s+(\d+)", re.IGNORECASE)
 _SCREEN_ROOT_RE = re.compile(r"--screen-root\s+(\S+)")
 
 FALLBACK_BINARY_PATHS: tuple[Path, ...] = (
@@ -64,7 +67,14 @@ def find_engine_binary(configured_path: str = "") -> Path | None:
 
 
 def detect_monitors() -> list[Monitor]:
-    """Detect connected displays across COSMIC, wlroots, X11, and DRM fallback."""
+    """Detect connected displays across KDE Plasma, COSMIC, wlroots, X11, GDK4, and DRM."""
+    from .kde_backend import is_kde_plasma_session
+
+    if is_kde_plasma_session():
+        monitors = _detect_via_kscreen_doctor()
+        if monitors:
+            return monitors
+
     monitors = _detect_via_cosmic_randr()
     if monitors:
         return monitors
@@ -72,6 +82,11 @@ def detect_monitors() -> list[Monitor]:
     monitors = _detect_via_wlr_randr()
     if monitors:
         return monitors
+
+    if not is_kde_plasma_session():
+        monitors = _detect_via_kscreen_doctor()
+        if monitors:
+            return monitors
 
     monitors = _detect_via_xrandr()
     if monitors:
@@ -82,6 +97,93 @@ def detect_monitors() -> list[Monitor]:
         return monitors
 
     return _detect_via_drm()
+
+
+def _detect_via_kscreen_doctor() -> list[Monitor]:
+    if not shutil.which("kscreen-doctor"):
+        return []
+    try:
+        out = subprocess.check_output(["kscreen-doctor", "-o"], text=True, stderr=subprocess.DEVNULL)
+    except Exception:
+        return []
+    return _parse_kscreen_doctor_output(out)
+
+
+def _parse_kscreen_doctor_output(out: str) -> list[Monitor]:
+    monitors: list[Monitor] = []
+    current: dict[str, object] | None = None
+
+    def flush() -> None:
+        if current is None:
+            return
+        if not current["enabled"] or not current["connected"]:
+            return
+        monitors.append(
+            Monitor(
+                name=str(current["name"]),
+                description="",
+                is_primary=bool(current["primary"]),
+                x=int(current["x"]),  # type: ignore[arg-type]
+                y=int(current["y"]),  # type: ignore[arg-type]
+                width=int(current["w"]),  # type: ignore[arg-type]
+                height=int(current["h"]),  # type: ignore[arg-type]
+            )
+        )
+
+    for raw_line in out.splitlines():
+        line = _strip_ansi(raw_line).strip()
+        if not line:
+            continue
+        m_out = _KSCREEN_OUTPUT_RE.match(line)
+        if m_out:
+            flush()
+            current = {
+                "name": m_out.group(1),
+                "enabled": False,
+                "connected": False,
+                "primary": False,
+                "x": 0,
+                "y": 0,
+                "w": 0,
+                "h": 0,
+            }
+            continue
+        if current is None:
+            continue
+        low = line.lower()
+        if low == "enabled":
+            current["enabled"] = True
+        elif low == "disabled":
+            current["enabled"] = False
+        elif low == "connected":
+            current["connected"] = True
+        elif low == "disconnected":
+            current["connected"] = False
+        else:
+            m_prio = _KSCREEN_PRIORITY_RE.match(line)
+            if m_prio and int(m_prio.group(1)) == 1:
+                current["primary"] = True
+                continue
+            m_geom = _KSCREEN_GEOM_RE.match(line)
+            if m_geom:
+                current["x"] = int(m_geom.group(1))
+                current["y"] = int(m_geom.group(2))
+                current["w"] = int(m_geom.group(3))
+                current["h"] = int(m_geom.group(4))
+    flush()
+
+    if monitors and not any(m.is_primary for m in monitors):
+        first = monitors[0]
+        monitors[0] = Monitor(
+            name=first.name,
+            description=first.description,
+            is_primary=True,
+            x=first.x,
+            y=first.y,
+            width=first.width,
+            height=first.height,
+        )
+    return monitors
 
 
 def _strip_ansi(text: str) -> str:
@@ -516,6 +618,8 @@ def _supports_layer_flag(binary: Path) -> bool:
 
 class WallpaperEngineController:
     """Manages launching, seamlessly switching, and controlling linux-wallpaperengine."""
+
+    backend_name: str = "cli"
 
     def __init__(
         self,
@@ -1340,3 +1444,45 @@ class WallpaperEngineController:
             check=False,
         )
         return res.returncode == 0
+
+
+def resolve_backend(
+    preference: str = "auto",
+    binary_path: str = "",
+) -> str:
+    """Resolve the active engine backend ('cli' or 'kde-plugin').
+
+    In 'auto' mode on KDE Plasma:
+    - Uses 'kde-plugin' when wallpaper-engine-kde-plugin is installed.
+    - Falls back to 'cli' if the KDE plugin is missing but linux-wallpaperengine is available.
+    - Defaults to 'kde-plugin' if neither is installed yet (so setup guides the user to the KDE plugin).
+    On all other desktop environments, uses 'cli'.
+    """
+    from .kde_backend import find_kde_plugin, is_kde_plasma_session
+
+    if preference == "cli":
+        return "cli"
+    if preference == "kde-plugin":
+        return "kde-plugin"
+    if is_kde_plasma_session():
+        if find_kde_plugin() is not None:
+            return "kde-plugin"
+        if find_engine_binary(binary_path) is not None:
+            return "cli"
+        return "kde-plugin"
+    return "cli"
+
+
+def create_engine_controller(
+    configured_binary: str = "",
+    *,
+    backend: str = "auto",
+    wayland_layer: str = "background",
+) -> WallpaperEngineController | object:
+    """Create the appropriate backend controller for the current desktop session."""
+    from .kde_backend import KdePlasmaController
+
+    chosen = resolve_backend(backend, configured_binary)
+    if chosen == "kde-plugin":
+        return KdePlasmaController(wayland_layer=wayland_layer)
+    return WallpaperEngineController(configured_binary, wayland_layer=wayland_layer)

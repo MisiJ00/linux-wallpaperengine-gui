@@ -12,9 +12,22 @@ gi.require_version("Adw", "1")
 
 from gi.repository import Adw, Gdk, Gio, Gtk, Pango  # noqa: E402
 
-from ..engine import detect_monitors, find_engine_binary  # noqa: E402
+from ..engine import detect_monitors, find_engine_binary, resolve_backend  # noqa: E402
+from ..kde_backend import find_kde_plugin, is_kde_plasma_session  # noqa: E402
 from ..models import AppConfig  # noqa: E402
 from ..scanner import get_workshop_dirs  # noqa: E402
+
+BACKEND_OPTIONS: tuple[tuple[str, str], ...] = (
+    ("auto", "Automatic (KDE plugin on Plasma, CLI elsewhere)"),
+    ("kde-plugin", "KDE Plasma plugin (wallpaper-engine-kde-plugin)"),
+    ("cli", "linux-wallpaperengine CLI"),
+)
+
+KDE_INSTALL_COMMANDS = (
+    "sudo dnf copr enable captsilver666/wallpaper-engine-kde-plugin\n"
+    "sudo dnf install wallpaper-engine-kde-plugin-qt6\n"
+    "systemctl --user restart plasma-plasmashell.service"
+)
 
 BUILD_COMMANDS = (
     "git clone --recurse-submodules https://github.com/Almamu/linux-wallpaperengine.git\n"
@@ -70,6 +83,16 @@ class SetupAssistantDialog(Adw.Window):
         # 1. System status group
         status_group = Adw.PreferencesGroup(title="System check")
 
+        self._backend_status_row = Adw.ActionRow(title="Active backend")
+        self._backend_status_icon = Gtk.Image()
+        self._backend_status_row.add_prefix(self._backend_status_icon)
+        status_group.add(self._backend_status_row)
+
+        self._kde_plugin_row = Adw.ActionRow(title="KDE Plasma plugin")
+        self._kde_plugin_status_icon = Gtk.Image()
+        self._kde_plugin_row.add_prefix(self._kde_plugin_status_icon)
+        status_group.add(self._kde_plugin_row)
+
         self._binary_row = Adw.ActionRow(title="linux-wallpaperengine")
         self._binary_status_icon = Gtk.Image()
         self._binary_row.add_prefix(self._binary_status_icon)
@@ -86,6 +109,22 @@ class SetupAssistantDialog(Adw.Window):
         status_group.add(self._display_row)
 
         content.append(status_group)
+
+        # 2. Backend selector group
+        backend_group = Adw.PreferencesGroup(
+            title="Rendering backend",
+            description="Automatic mode uses the native Plasma plugin on KDE and linux-wallpaperengine elsewhere",
+        )
+        self._backend_combo = Adw.ComboRow(title="Backend")
+        self._backend_combo.set_model(Gtk.StringList.new([label for _val, label in BACKEND_OPTIONS]))
+        current_idx = next(
+            (i for i, (val, _lbl) in enumerate(BACKEND_OPTIONS) if val == self._config.backend),
+            0,
+        )
+        self._backend_combo.set_selected(current_idx)
+        self._backend_combo.connect("notify::selected", self._on_backend_selected)
+        backend_group.add(self._backend_combo)
+        content.append(backend_group)
 
         # 2. Engine binary path group
         binary_group = Adw.PreferencesGroup(
@@ -127,21 +166,31 @@ class SetupAssistantDialog(Adw.Window):
         self._dir_rows: list[Adw.ActionRow] = []
         content.append(self._dirs_group)
 
-        # 4. Build instructions helper (collapsed-style reference card)
+        # 4. Build / install instructions helper
+        is_kde = is_kde_plasma_session()
+        install_title = (
+            "Install KDE Plasma plugin (Fedora)" if is_kde else "Build linux-wallpaperengine from source"
+        )
+        install_desc = (
+            "Run these commands in a terminal if the Plasma plugin is not installed yet"
+            if is_kde
+            else "If the binary is not installed yet, run these commands in a terminal"
+        )
+        self._install_commands = KDE_INSTALL_COMMANDS if is_kde else BUILD_COMMANDS
         install_group = Adw.PreferencesGroup(
-            title="Build linux-wallpaperengine from source",
-            description="If the binary is not installed yet, run these commands in a terminal",
+            title=install_title,
+            description=install_desc,
         )
 
         copy_btn = Gtk.Button(icon_name="edit-copy-symbolic")
         copy_btn.add_css_class("flat")
-        copy_btn.set_tooltip_text("Copy build commands")
+        copy_btn.set_tooltip_text("Copy commands")
         copy_btn.connect("clicked", self._on_copy_build_commands)
         install_group.set_header_suffix(copy_btn)
 
         cmd_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         cmd_box.add_css_class("inspector-group")
-        cmd_lbl = Gtk.Label(label=BUILD_COMMANDS)
+        cmd_lbl = Gtk.Label(label=self._install_commands)
         cmd_lbl.set_xalign(0)
         cmd_lbl.set_selectable(True)
         cmd_lbl.set_wrap(True)
@@ -169,7 +218,40 @@ class SetupAssistantDialog(Adw.Window):
         toolbar_view.set_content(scrolled)
 
     def _refresh_status(self) -> None:
+        resolved = resolve_backend(self._config.backend, self._config.binary_path)
+        kde_plugin = find_kde_plugin()
         binary = find_engine_binary(self._config.binary_path)
+
+        if resolved == "kde-plugin":
+            if kde_plugin is not None:
+                ver = f" v{kde_plugin.version}" if kde_plugin.version else ""
+                self._backend_status_row.set_subtitle(f"KDE Plasma plugin ({kde_plugin.plugin_id}{ver})")
+                self._backend_status_icon.set_from_icon_name("emblem-ok-symbolic")
+            else:
+                self._backend_status_row.set_subtitle("KDE Plasma plugin selected, but not installed")
+                self._backend_status_icon.set_from_icon_name("dialog-warning-symbolic")
+        else:
+            if binary is not None:
+                self._backend_status_row.set_subtitle("linux-wallpaperengine CLI")
+                self._backend_status_icon.set_from_icon_name("emblem-ok-symbolic")
+            else:
+                self._backend_status_row.set_subtitle("linux-wallpaperengine CLI selected, but binary missing")
+                self._backend_status_icon.set_from_icon_name("dialog-warning-symbolic")
+
+        if kde_plugin is not None:
+            ver = f" (v{kde_plugin.version})" if kde_plugin.version else ""
+            self._kde_plugin_row.set_subtitle(f"{kde_plugin.plugin_id}{ver}")
+            self._kde_plugin_status_icon.set_from_icon_name("emblem-ok-symbolic")
+        else:
+            self._kde_plugin_row.set_subtitle(
+                "Not installed — recommended on KDE Plasma"
+                if is_kde_plasma_session()
+                else "Not installed (only needed on KDE Plasma)"
+            )
+            self._kde_plugin_status_icon.set_from_icon_name(
+                "dialog-warning-symbolic" if is_kde_plasma_session() else "emblem-default-symbolic"
+            )
+
         if binary is not None:
             self._binary_row.set_subtitle(str(binary))
             self._binary_status_icon.set_from_icon_name("emblem-ok-symbolic")
@@ -217,6 +299,12 @@ class SetupAssistantDialog(Adw.Window):
             row.add_suffix(rm_btn)
             self._dirs_group.add(row)
             self._dir_rows.append(row)
+
+    def _on_backend_selected(self, combo: Adw.ComboRow, _pspec: object) -> None:
+        idx = combo.get_selected()
+        if 0 <= idx < len(BACKEND_OPTIONS):
+            self._config.backend = BACKEND_OPTIONS[idx][0]  # type: ignore[assignment]
+            self._refresh_status()
 
     def _on_binary_entry_changed(self, *_args: object) -> None:
         self._config.binary_path = self._binary_entry.get_text().strip()
@@ -268,8 +356,8 @@ class SetupAssistantDialog(Adw.Window):
     def _on_copy_build_commands(self, *_args: object) -> None:
         display = Gdk.Display.get_default()
         if display is not None:
-            display.get_clipboard().set(BUILD_COMMANDS)
-            toast = Adw.Toast.new("Build commands copied")
+            display.get_clipboard().set(self._install_commands)
+            toast = Adw.Toast.new("Commands copied")
             toast.set_use_markup(False)
             toast.set_timeout(2)
             self._toast_overlay.add_toast(toast)
