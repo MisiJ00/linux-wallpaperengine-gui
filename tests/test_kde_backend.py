@@ -18,6 +18,9 @@ from we_gui.engine import (
 from we_gui.kde_backend import (
     KdePlasmaController,
     KdePluginInfo,
+    PLASMA_SHELL_BUS,
+    PLASMA_SHELL_IFACE,
+    PLASMA_SHELL_PATH,
     build_apply_script,
     build_audio_script,
     build_live_settings_script,
@@ -35,6 +38,9 @@ from we_gui.models import AppConfig, Monitor, Wallpaper, WallpaperSettings
 
 class TestKdeSessionAndPluginDiscovery(unittest.TestCase):
     def test_is_kde_plasma_session(self) -> None:
+        self.assertEqual(PLASMA_SHELL_BUS, "org.kde.plasmashell")
+        self.assertEqual(PLASMA_SHELL_PATH, "/PlasmaShell")
+        self.assertEqual(PLASMA_SHELL_IFACE, "org.kde.PlasmaShell")
         self.assertTrue(is_kde_plasma_session({"XDG_CURRENT_DESKTOP": "KDE"}))
         self.assertTrue(is_kde_plasma_session({"XDG_CURRENT_DESKTOP": "plasma:KDE"}))
         self.assertTrue(is_kde_plasma_session({"KDE_FULL_SESSION": "true"}))

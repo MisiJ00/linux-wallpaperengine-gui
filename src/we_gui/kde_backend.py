@@ -11,7 +11,7 @@ from typing import Callable
 
 from .models import Monitor, Wallpaper, WallpaperSettings
 
-PLASMA_SHELL_BUS = "org.kde.PlasmaShell"
+PLASMA_SHELL_BUS = "org.kde.plasmashell"
 PLASMA_SHELL_PATH = "/PlasmaShell"
 PLASMA_SHELL_IFACE = "org.kde.PlasmaShell"
 
